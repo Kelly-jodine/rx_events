@@ -1,8 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
+import '../../models/event.dart';
+import '../../services/app_error.dart';
+import '../../services/event_repository.dart';
+import '../../services/event_time.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -18,12 +26,16 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   final _locationController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _capacityController = TextEditingController();
+  final _timezoneController = TextEditingController(text: 'Asia/Kolkata');
 
   DateTime? selectedDate;
 
   TimeOfDay? startTime;
 
   TimeOfDay? endTime;
+  XFile? _selectedImage;
+  bool _published = false;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -31,6 +43,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     _locationController.dispose();
     _descriptionController.dispose();
     _capacityController.dispose();
+    _timezoneController.dispose();
     super.dispose();
   }
 
@@ -118,10 +131,8 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     return '$hour:$minute $period';
   }
 
-  void _createEvent() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+  Future<void> _createEvent() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
 
     if (selectedDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -144,29 +155,99 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       return;
     }
 
-    // Nothing is persisted yet, so the new event is returned to the
-    // calling screen instead of claiming a permanent save.
-    final createdEvent = <String, String>{
-      'title': _eventNameController.text.trim(),
-      'date': _formatDate(selectedDate!),
-      'location': _locationController.text.trim(),
-      'status': 'Draft',
-      'image': '',
-      'description': _descriptionController.text.trim(),
-      'capacity': _capacityController.text.trim(),
-      'time': '${_formatTime(startTime)} - ${_formatTime(endTime)}',
-    };
+    DateTime startsAt;
+    DateTime endsAt;
+    try {
+      tz.getLocation(_timezoneController.text.trim());
+      startsAt = EventTime.toUtc(
+        date: selectedDate!,
+        time: startTime!,
+        timezone: _timezoneController.text,
+      );
+      final endDate = endTime!.hour * 60 + endTime!.minute <=
+              startTime!.hour * 60 + startTime!.minute
+          ? selectedDate!.add(const Duration(days: 1))
+          : selectedDate!;
+      endsAt = EventTime.toUtc(
+        date: endDate,
+        time: endTime!,
+        timezone: _timezoneController.text,
+      );
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid IANA time zone and local time.')),
+      );
+      return;
+    }
+    if (!endsAt.isAfter(startsAt)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('End time must be later than start time.')),
+      );
+      return;
+    }
 
-    Navigator.pop(context, createdEvent);
+    setState(() => _saving = true);
+    try {
+      final repository = EventRepository();
+      var event = await repository.create(
+        title: _eventNameController.text,
+        description: _descriptionController.text,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        timezone: _timezoneController.text.trim(),
+        location: _locationController.text,
+        capacity: int.tryParse(_capacityController.text.trim()),
+        status: _published ? EventStatus.published : EventStatus.draft,
+      );
+      if (_selectedImage != null) {
+        try {
+          final path = await repository.uploadImage(event.id, _selectedImage!);
+          event = await repository.update(
+            id: event.id,
+            title: event.title,
+            description: event.description,
+            startsAt: event.startsAt,
+            endsAt: event.endsAt,
+            timezone: event.timezone,
+            location: event.location,
+            capacity: event.capacity,
+            status: event.status,
+            imagePath: path,
+          );
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Event saved, but its image could not be uploaded: ${userFacingError(error)}'),
+            ));
+            Navigator.pop(context, event.toJson());
+          }
+          return;
+        }
+      }
+      if (!mounted) return;
+      Navigator.pop(context, event.toJson());
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Event added to this session only. '
-          'It is not saved permanently yet.',
-        ),
-      ),
-    );
+  Future<void> _pickImage() async {
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1800,
+      );
+      if (image != null && mounted) setState(() => _selectedImage = image);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userFacingError(error))));
+    }
   }
 
   @override
@@ -198,7 +279,6 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // INTRODUCTION
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -254,7 +334,6 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
               const SizedBox(height: 18),
 
-              // EVENT IMAGE
               Container(
                 width: double.infinity,
                 height: 170,
@@ -263,13 +342,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: InkWell(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Image picker will be connected later.'),
-                      ),
-                    );
-                  },
+                  onTap: _pickImage,
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
                     margin: const EdgeInsets.all(14),
@@ -278,7 +351,8 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: AppColors.primary, width: 1.2),
                     ),
-                    child: Column(
+                    child: _selectedImage == null
+                        ? Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
@@ -301,14 +375,22 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                           style: TextStyle(color: Colors.blueGrey),
                         ),
                       ],
-                    ),
+                    )
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.file(
+                              File(_selectedImage!.path),
+                              width: double.infinity,
+                              height: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
                   ),
                 ),
               ),
 
               const SizedBox(height: 20),
 
-              // EVENT NAME
               _buildLabel('Event Name', required: true),
 
               const SizedBox(height: 8),
@@ -330,7 +412,6 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
               const SizedBox(height: 20),
 
-              // DATE
               _buildLabel('Date', required: true),
 
               const SizedBox(height: 8),
@@ -357,7 +438,6 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
               const SizedBox(height: 20),
 
-              // START + END TIME
               Row(
                 children: [
                   Expanded(
@@ -428,8 +508,27 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
               const SizedBox(height: 20),
 
-              // LOCATION
-              _buildLabel('Location', required: true),
+              _buildLabel('Time zone', required: true),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _timezoneController,
+                decoration: _inputDecoration(
+                  hintText: 'IANA name, e.g. Asia/Kolkata',
+                  icon: Icons.public,
+                ),
+                validator: (value) {
+                  try {
+                    tz.getLocation(value?.trim() ?? '');
+                    return null;
+                  } catch (_) {
+                    return 'Enter a valid IANA time zone.';
+                  }
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              _buildLabel('Location'),
 
               const SizedBox(height: 8),
 
@@ -439,19 +538,21 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                   hintText: 'Enter event location',
                   icon: Icons.location_on_outlined,
                 ),
-                validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter location';
-                  }
+                validator: (_) => null,
+              ),
 
-                  return null;
-                },
+              const SizedBox(height: 16),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Publish event'),
+                subtitle: const Text('Published events are visible to your team.'),
+                value: _published,
+                onChanged: (value) => setState(() => _published = value),
               ),
 
               const SizedBox(height: 20),
 
-              // DESCRIPTION
-              _buildLabel('Description', required: true),
+              _buildLabel('Description'),
 
               const SizedBox(height: 8),
 
@@ -463,19 +564,12 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                   hintText: 'Tell people about your event...',
                   icon: Icons.description_outlined,
                 ),
-                validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter description';
-                  }
-
-                  return null;
-                },
+                validator: (_) => null,
               ),
 
               const SizedBox(height: 12),
 
-              // CAPACITY
-              _buildLabel('Capacity', required: true),
+              _buildLabel('Capacity (optional)'),
 
               const SizedBox(height: 8),
 
@@ -487,9 +581,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                   icon: Icons.people_outline,
                 ),
                 validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter capacity';
-                  }
+                  if (text == null || text.trim().isEmpty) return null;
 
                   final capacity = int.tryParse(text);
 
@@ -503,7 +595,6 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
               const SizedBox(height: 25),
 
-              // ACTION BUTTONS
               Row(
                 children: [
                   Expanded(
@@ -524,13 +615,19 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: _createEvent,
+                      onPressed: _saving ? null : _createEvent,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 15),
                       ),
-                      child: const Text('Create Event'),
+                      child: _saving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Create Event'),
                     ),
                   ),
                 ],

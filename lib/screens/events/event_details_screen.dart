@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
+import '../../services/active_organization.dart';
+import '../../services/app_error.dart';
+import '../../services/event_repository.dart';
+import '../../services/event_time.dart';
+import '../../services/reservation_repository.dart';
 
 class EventDetailsScreen extends StatefulWidget {
   const EventDetailsScreen({super.key});
@@ -15,6 +20,53 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
   Map<Object?, Object?> _sessionEdits = const {};
 
   bool _isDescriptionExpanded = false;
+  bool _routeLoaded = false;
+  bool _isCancelling = false;
+  ReservationSummary? _reservationSummary;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeLoaded) return;
+    _routeLoaded = true;
+    final id = _readText(_currentEvent(), 'id');
+    if (id.isNotEmpty) _loadEvent(id);
+  }
+
+  Future<void> _loadEvent(String id) async {
+    try {
+      final repository = EventRepository();
+      final event = await repository.getById(id);
+      final imageUrl = await repository.signedImageUrl(event.imagePath);
+      final start = EventTime.inZone(event.startsAt, event.timezone);
+      final end = EventTime.inZone(event.endsAt, event.timezone);
+      final eventMap = <String, Object?>{
+        ...event.toJson(),
+        'image': imageUrl ?? '',
+        'date': '${start.day} ${_monthName(start.month)} ${start.year}',
+        'time': '${_clockTime(start)} - ${_clockTime(end)}',
+        'timeZone': event.timezone,
+      };
+      ReservationSummary? summary;
+      if (ActiveOrganization.isOwner) {
+        summary = await ReservationRepository().summaryForEvent(id);
+      }
+      if (mounted) {
+        setState(() {
+          _sessionEdits = eventMap;
+          _reservationSummary = summary;
+        });
+      }
+    } catch (_) {
+      // Keep route data visible if the refresh is temporarily unavailable.
+    }
+  }
+
+  static String _clockTime(DateTime value) {
+    final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    final minute = value.minute.toString().padLeft(2, '0');
+    return '$hour:$minute ${value.hour < 12 ? 'AM' : 'PM'}';
+  }
 
   Future<void> _openEditEvent() async {
     final updatedEvent = await Navigator.pushNamed<Object?>(
@@ -23,13 +75,51 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
       arguments: _currentEvent(),
     );
 
-    if (!mounted || updatedEvent is! Map<Object?, Object?>) {
+    if (!mounted || updatedEvent is! Map) {
       return;
     }
+    final id = updatedEvent['id']?.toString() ?? _readText(_currentEvent(), 'id');
+    if (id.isNotEmpty) await _loadEvent(id);
+  }
 
-    setState(() {
-      _sessionEdits = updatedEvent;
-    });
+  Future<void> _cancelEvent() async {
+    final id = _readText(_currentEvent(), 'id');
+    if (id.isEmpty || _isCancelling) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel event?'),
+        content: const Text('The event will remain saved with cancelled status.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep event'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cancel event'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _isCancelling = true);
+    try {
+      await EventRepository().cancel(id);
+      if (!mounted) return;
+      setState(() => _sessionEdits = {..._sessionEdits, 'status': 'cancelled'});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Event cancelled.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCancelling = false);
+    }
   }
 
   Map<Object?, Object?> _currentEvent() {
@@ -52,7 +142,13 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
       fallback: _readText(event, 'name', fallback: 'Event Details'),
     );
 
-    final status = _readText(event, 'status');
+    final rawStatus = _readText(event, 'status');
+    final status = switch (rawStatus) {
+      'published' => 'Published',
+      'draft' => 'Draft',
+      'cancelled' => 'Cancelled',
+      _ => rawStatus,
+    };
 
     final imagePath = _readText(
       event,
@@ -74,7 +170,7 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
 
     final timeLabel = _readTimeRange(event);
 
-    final timeZoneLabel = _readText(event, 'timeZone', fallback: 'Local time');
+    final timeZoneLabel = _readText(event, 'timeZone', fallback: 'UTC');
 
     final location = _readText(
       event,
@@ -82,16 +178,9 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
       fallback: _readText(event, 'venue', fallback: 'Location to be announced'),
     );
 
-    final address = _readText(
-      event,
-      'address',
-      fallback: _readText(event, 'city', fallback: 'Event venue'),
-    );
+    final address = location.isEmpty ? 'Location not specified' : location;
 
-    final attendees =
-        _readInt(event, 'attendees') ??
-        _readInt(event, 'registeredCount') ??
-        _readInt(event, 'registered');
+    final attendees = _reservationSummary?.seatCount;
 
     final capacity =
         _readInt(event, 'capacity') ?? _readInt(event, 'maxAttendees');
@@ -100,17 +189,17 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
     final String attendeesSubtitle;
 
     if (attendees != null && capacity != null) {
-      attendeesTitle = '$attendees Registered';
+      attendeesTitle = '$attendees seats reserved';
       attendeesSubtitle = 'of $capacity capacity';
     } else if (attendees != null) {
-      attendeesTitle = '$attendees Registered';
-      attendeesSubtitle = 'Registered';
+      attendeesTitle = '$attendees seats reserved';
+      attendeesSubtitle = 'Pending + confirmed reservations';
     } else if (capacity != null) {
       attendeesTitle = '$capacity Capacity';
       attendeesSubtitle = 'Capacity';
     } else {
-      attendeesTitle = 'Not available';
-      attendeesSubtitle = 'Registration';
+      attendeesTitle = 'Unavailable';
+      attendeesSubtitle = 'Reservation counts';
     }
 
     final description = _readText(event, 'description');
@@ -130,11 +219,18 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
         foregroundColor: Colors.white,
         title: const Text('Event Details'),
         actions: [
-          IconButton(
-            onPressed: _openEditEvent,
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Edit Event',
-          ),
+          if (ActiveOrganization.isOwner)
+            IconButton(
+              onPressed: _openEditEvent,
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit Event',
+            ),
+          if (ActiveOrganization.isOwner && rawStatus != 'cancelled')
+            IconButton(
+              onPressed: _isCancelling ? null : _cancelEvent,
+              icon: const Icon(Icons.event_busy_outlined),
+              tooltip: 'Cancel Event',
+            ),
           IconButton(
             onPressed: () {
               Navigator.pushNamed(context, AppRoutes.notifications);
@@ -148,7 +244,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // EVENT IMAGE
             Stack(
               children: [
                 SizedBox(
@@ -173,7 +268,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                         ),
                 ),
 
-                // STATUS
                 if (status.isNotEmpty)
                   Positioned(
                     top: 16,
@@ -198,7 +292,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                     ),
                   ),
 
-                // IMAGE COUNTER
                 Positioned(
                   bottom: 12,
                   right: 12,
@@ -230,7 +323,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
               ],
             ),
 
-            // EVENT INFORMATION
             Container(
               width: double.infinity,
               margin: const EdgeInsets.all(16),
@@ -263,30 +355,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _buildCircleAction(
-                        icon: Icons.share_outlined,
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Sharing will be connected later.'),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _buildCircleAction(
-                        icon: Icons.favorite_border,
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Favourites will be connected later.',
-                              ),
-                            ),
-                          );
-                        },
-                      ),
                     ],
                   ),
 
@@ -303,7 +371,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
 
                   const SizedBox(height: 25),
 
-                  // DATE + TIME
                   Row(
                     children: [
                       Expanded(
@@ -329,7 +396,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
 
                   const SizedBox(height: 18),
 
-                  // LOCATION + ATTENDEES
                   Row(
                     children: [
                       Expanded(
@@ -352,7 +418,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
               ),
             ),
 
-            // DESCRIPTION
             Container(
               width: double.infinity,
               margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -413,47 +478,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
               ),
             ),
 
-            const SizedBox(height: 16),
-
-            // FEATURES
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 10),
-              decoration: BoxDecoration(
-                color: context.card,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildFeature(
-                    icon: Icons.people_outline,
-                    title: 'Networking',
-                    onTap: () => _showFeatureInfo('Networking'),
-                  ),
-                  _buildFeature(
-                    icon: Icons.mic_none,
-                    title: 'Speakers',
-                    onTap: () => _showFeatureInfo('Speakers'),
-                  ),
-                  _buildFeature(
-                    icon: Icons.co_present_outlined,
-                    title: 'Workshops',
-                    onTap: () => _showFeatureInfo('Workshops'),
-                  ),
-                  _buildFeature(
-                    icon: Icons.workspace_premium_outlined,
-                    title: 'Certificate',
-                    onTap: () => _showFeatureInfo('Certificate'),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ORGANIZER
             Container(
               width: double.infinity,
               margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -495,7 +519,7 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Rx Events',
+                              ActiveOrganization.organization?.name ?? 'Organization',
                               style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.bold,
@@ -504,7 +528,7 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                             ),
                             SizedBox(height: 4),
                             Text(
-                              'Plan • Organize • Create Amazing Events',
+                              'Event organizer',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Colors.blueGrey,
@@ -528,7 +552,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
 
             const SizedBox(height: 20),
 
-            // ACTION BUTTONS
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -539,7 +562,7 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                         Navigator.pushNamed(context, AppRoutes.calendar);
                       },
                       icon: const Icon(Icons.calendar_month_outlined),
-                      label: const Text('Add to Calendar'),
+                      label: const Text('View Calendar'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: context.accent,
                         side: const BorderSide(color: AppColors.primary),
@@ -552,7 +575,7 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
 
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _openEditEvent,
+                      onPressed: ActiveOrganization.isOwner ? _openEditEvent : null,
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit Event'),
                       style: ElevatedButton.styleFrom(
@@ -566,27 +589,26 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
               ),
             ),
 
+            if (ActiveOrganization.isOwner && rawStatus != 'cancelled')
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _isCancelling ? null : _cancelEvent,
+                    icon: const Icon(Icons.event_busy_outlined),
+                    label: const Text('Cancel event'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: context.dangerText,
+                      side: BorderSide(color: context.dangerText),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
+              ),
+
             const SizedBox(height: 25),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCircleAction({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: context.tintSurface,
-      shape: const CircleBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: SizedBox(
-          width: 42,
-          height: 42,
-          child: Icon(icon, color: context.accent, size: 21),
         ),
       ),
     );
@@ -633,219 +655,6 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildFeature({
-    required IconData icon,
-    required String title,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Column(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: context.tintSurface,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: context.accent, size: 24),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: context.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Shows local/demo information for the tapped feature chip.
-  ///
-  /// There are no dedicated Networking / Speakers / Workshop / Certificate
-  /// screens, so a small bottom sheet presents short demo details related to
-  /// the event currently open. Nothing here is connected to a backend.
-  void _showFeatureInfo(String feature) {
-    final event = _currentEvent();
-
-    final eventTitle = _readText(
-      event,
-      'title',
-      fallback: _readText(event, 'name', fallback: 'this event'),
-    );
-
-    final location = _readText(
-      event,
-      'location',
-      fallback: _readText(event, 'venue', fallback: 'the event venue'),
-    );
-
-    final dateLabel = _readText(
-      event,
-      'date',
-      fallback: 'date to be announced',
-    );
-
-    final time = _readTimeRange(event);
-
-    final timeLabel = time.isEmpty ? 'time to be announced' : time;
-
-    final String heading;
-
-    final List<String> lines;
-
-    switch (feature) {
-      case 'Networking':
-        heading = 'Networking Session';
-        lines = [
-          'Networking breaks run throughout $eventTitle.',
-          'When: $dateLabel • $timeLabel',
-          'Where: Networking Lounge, $location',
-          'Meet attendees, speakers and partner teams in an informal setting.',
-        ];
-        break;
-
-      case 'Speakers':
-        heading = 'Speakers';
-        lines = [
-          'Dr. Meera Shah - Keynote, industry trends',
-          'Rahul Verma - Product & design lead',
-          'Anita Rao - Host and panel moderator',
-          'Speaker line-up for $eventTitle (demo list).',
-        ];
-        break;
-
-      case 'Workshops':
-        heading = 'Workshop';
-        lines = [
-          'Hands-on session: Plan, build and run a smoother event.',
-          'When: $dateLabel • $timeLabel',
-          'Where: Workshop Room, $location',
-          'Small groups, practical exercises and a short Q&A to close.',
-        ];
-        break;
-
-      default:
-        heading = 'Certificate';
-        lines = [
-          'Certificates are issued to attendees who complete $eventTitle.',
-          'Requirement: check in at the venue and attend the full programme.',
-          'Delivery: a demo digital certificate is shared after the event.',
-          'Demo note: certificates are not sent by any real service yet.',
-        ];
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: sheetContext.tintSurface,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        feature == 'Speakers'
-                            ? Icons.mic_none
-                            : feature == 'Certificate'
-                            ? Icons.workspace_premium_outlined
-                            : feature == 'Workshops'
-                            ? Icons.co_present_outlined
-                            : Icons.people_outline,
-                        color: sheetContext.accent,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        heading,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: sheetContext.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                for (final line in lines)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Icon(
-                            Icons.circle,
-                            size: 5,
-                            color: sheetContext.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            line,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              color: sheetContext.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                    ),
-                    child: const Text('Close'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme_x.dart';
+import '../../services/app_error.dart';
+import '../../services/auth_repository.dart';
+import '../../services/password_policy.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -20,24 +23,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool obscurePassword = true;
   bool obscureRePassword = true;
-
-  bool isValidPassword(String password) {
-    final capitalLetters = RegExp(r'[A-Z]').allMatches(password).length;
-
-    final smallLetters = RegExp(r'[a-z]').allMatches(password).length;
-
-    final numbers = RegExp(r'[0-9]').allMatches(password).length;
-
-    final specialCharacters = RegExp(
-      r'[^A-Za-z0-9]',
-    ).allMatches(password).length;
-
-    return password.length >= 10 &&
-        capitalLetters >= 3 &&
-        smallLetters >= 3 &&
-        numbers >= 2 &&
-        specialCharacters >= 2;
-  }
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -48,9 +34,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _register() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.pushReplacementNamed(context, AppRoutes.login);
+  Future<void> _register() async {
+    if (_submitting || !_formKey.currentState!.validate()) return;
+    setState(() => _submitting = true);
+    try {
+      final response = await AuthRepository().signUp(
+        email: _emailController.text,
+        password: _passwordController.text,
+        displayName: _usernameController.text,
+      );
+      if (!mounted) return;
+      if (response.session == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Account created. Check your email to confirm it, then sign in.',
+            ),
+          ),
+        );
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.login,
+          (route) => false,
+        );
+      } else {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.organizationSetup,
+          (route) => false,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -92,7 +113,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 35),
 
-              // USERNAME
               TextFormField(
                 controller: _usernameController,
                 decoration: const InputDecoration(
@@ -111,7 +131,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 20),
 
-              // EMAIL
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
@@ -137,7 +156,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 20),
 
-              // PASSWORD
               TextFormField(
                 controller: _passwordController,
                 obscureText: obscurePassword,
@@ -161,10 +179,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     return 'Please enter your password';
                   }
 
-                  if (!isValidPassword(text)) {
-                    return 'Password must contain:\n'
-                        '10 characters, 3 uppercase, 3 lowercase,\n'
-                        '2 numbers and 2 special characters';
+                  if (!PasswordPolicy.isValid(text)) {
+                    return PasswordPolicy.errorMessage;
                   }
 
                   return null;
@@ -173,7 +189,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 20),
 
-              // CONFIRM PASSWORD
               TextFormField(
                 controller: _rePasswordController,
                 obscureText: obscureRePassword,
@@ -209,18 +224,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 30),
 
-              // REGISTER BUTTON
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: _register,
-                  child: const Text('Register'),
+                  onPressed: _submitting ? null : _register,
+                  child: _submitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Register'),
                 ),
               ),
 
               const SizedBox(height: 15),
 
-              // LOGIN
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

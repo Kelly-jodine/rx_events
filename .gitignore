@@ -43,3 +43,21 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Android generated build files
+/android/build/
+
+# Local backups
+/lib_backup_*/
+
+# Supabase temporary files
+/supabase/.temp/
+
+# Supabase local development metadata
+supabase/.branches/
+

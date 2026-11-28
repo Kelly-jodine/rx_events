@@ -1,13 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
-
-// Used only when the event being edited has no image of its own.
-const String _fallbackEventImageUrl =
-    'https://images.unsplash.com/photo-1540575467063-178a50c2df87'
-    '?auto=format&fit=crop&w=1000&q=80';
+import '../../models/event.dart';
+import '../../services/app_error.dart';
+import '../../services/event_repository.dart';
+import '../../services/event_time.dart';
 
 class EditEventScreen extends StatefulWidget {
   const EditEventScreen({super.key});
@@ -19,28 +22,25 @@ class EditEventScreen extends StatefulWidget {
 class _EditEventScreenState extends State<EditEventScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _eventNameController = TextEditingController(
-    text: 'Tech Conference 2026',
-  );
+  final _eventNameController = TextEditingController();
+  final _locationController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _capacityController = TextEditingController();
+  final _timezoneController = TextEditingController(text: 'Asia/Kolkata');
 
-  final _locationController = TextEditingController(
-    text: 'Rajkot Convention Hall',
-  );
-
-  final _descriptionController = TextEditingController(
-    text:
-        'Annual technology conference bringing together startups, developers and innovators.',
-  );
-
-  final _capacityController = TextEditingController(text: '250');
-
-  DateTime? selectedDate = DateTime(2026, 7, 28);
+  DateTime? selectedDate;
 
   TimeOfDay startTime = const TimeOfDay(hour: 10, minute: 0);
 
   TimeOfDay endTime = const TimeOfDay(hour: 17, minute: 0);
 
-  bool isPublished = true;
+  EventStatus eventStatus = EventStatus.draft;
+  String? _eventId;
+  String? _imagePath;
+  String? _imageUrl;
+  XFile? _newImage;
+  bool _routeLoaded = false;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -48,14 +48,52 @@ class _EditEventScreenState extends State<EditEventScreen> {
     _locationController.dispose();
     _descriptionController.dispose();
     _capacityController.dispose();
+    _timezoneController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeLoaded) return;
+    _routeLoaded = true;
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    if (arguments is! Map) return;
+    final values = Map<Object?, Object?>.from(arguments);
+    String text(String key) => values[key]?.toString() ?? '';
+    _eventId = text('id').isEmpty ? null : text('id');
+    _eventNameController.text = text('title');
+    _locationController.text = text('location');
+    _descriptionController.text = text('description');
+    if (text('timezone').isNotEmpty) _timezoneController.text = text('timezone');
+    _capacityController.text = text('capacity');
+    _imagePath = text('image_path').isEmpty ? null : text('image_path');
+    _imageUrl = text('image').isEmpty ? null : text('image');
+    final startsAt = DateTime.tryParse(text('starts_at'));
+    final endsAt = DateTime.tryParse(text('ends_at'));
+    if (startsAt != null && endsAt != null) {
+      try {
+        final localStart = EventTime.inZone(startsAt, _timezoneController.text);
+        final localEnd = EventTime.inZone(endsAt, _timezoneController.text);
+        selectedDate = DateTime(localStart.year, localStart.month, localStart.day);
+        startTime = TimeOfDay(hour: localStart.hour, minute: localStart.minute);
+        endTime = TimeOfDay(hour: localEnd.hour, minute: localEnd.minute);
+      } catch (_) {
+        selectedDate = startsAt.toLocal();
+        startTime = TimeOfDay.fromDateTime(startsAt.toLocal());
+        endTime = TimeOfDay.fromDateTime(endsAt.toLocal());
+      }
+    }
+    if (text('status').isNotEmpty) {
+      eventStatus = EventStatus.fromDatabaseValue(text('status'));
+    }
   }
 
   Future<void> _selectDate() async {
     final DateTime? pickedDate = await showDatePicker(
       context: context,
       initialDate: selectedDate ?? DateTime.now(),
-      firstDate: DateTime.now(),
+      firstDate: DateTime(2000),
       lastDate: DateTime(2035),
     );
 
@@ -131,23 +169,11 @@ class _EditEventScreenState extends State<EditEventScreen> {
     return '$hour:$minute $period';
   }
 
-  // Image passed in by Event Details, so the editor shows the same
-  // picture the details screen is showing.
-  String get _routeImage {
-    final arguments = ModalRoute.of(context)?.settings.arguments;
-
-    if (arguments is! Map) {
-      return '';
-    }
-
-    final image =
-        (arguments['image'] ?? arguments['imageUrl'])?.toString().trim() ?? '';
-
-    return image;
-  }
-
   Widget _buildEventImage() {
-    final image = _routeImage;
+    if (_newImage != null) {
+      return Image.file(File(_newImage!.path), fit: BoxFit.cover);
+    }
+    final image = _imageUrl ?? _imagePath ?? '';
 
     if (image.startsWith('assets/')) {
       return Image.asset(
@@ -173,13 +199,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
       return _buildImagePlaceholder();
     }
 
-    return Image.network(
-      _fallbackEventImageUrl,
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        return _buildImagePlaceholder();
-      },
-    );
+    return _buildImagePlaceholder();
   }
 
   Widget _buildImagePlaceholder() {
@@ -205,47 +225,92 @@ class _EditEventScreenState extends State<EditEventScreen> {
     );
   }
 
-  void _pickImage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Image picker will be connected later.')),
-    );
+  Future<void> _pickImage() async {
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1800,
+      );
+      if (image != null && mounted) setState(() => _newImage = image);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userFacingError(error))));
+    }
   }
 
   void _removeImage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Removing the image will be connected later.'),
-      ),
-    );
+    setState(() {
+      _newImage = null;
+      _imagePath = null;
+      _imageUrl = null;
+    });
   }
 
-  void _saveChanges() {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _saveChanges() async {
+    if (_saving || _eventId == null || !_formKey.currentState!.validate()) return;
+    if (selectedDate == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select the event date.')),
+      );
       return;
     }
-
-    // Nothing is persisted yet, so the updated values are returned to
-    // the calling screen instead of claiming a permanent save.
-    final updatedEvent = <String, String>{
-      'title': _eventNameController.text.trim(),
-      'date': _formatDate(selectedDate!),
-      'location': _locationController.text.trim(),
-      'description': _descriptionController.text.trim(),
-      'capacity': _capacityController.text.trim(),
-      'time': '${_formatTime(startTime)} - ${_formatTime(endTime)}',
-      'status': isPublished ? 'Upcoming' : 'Draft',
-    };
-
-    Navigator.pop(context, updatedEvent);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Changes applied to this session only. '
-          'They are not saved permanently yet.',
-        ),
-      ),
-    );
+    late DateTime startsAt;
+    late DateTime endsAt;
+    try {
+      tz.getLocation(_timezoneController.text.trim());
+      startsAt = EventTime.toUtc(
+        date: selectedDate!,
+        time: startTime,
+        timezone: _timezoneController.text,
+      );
+      final endDate = endTime.hour * 60 + endTime.minute <=
+              startTime.hour * 60 + startTime.minute
+          ? selectedDate!.add(const Duration(days: 1))
+          : selectedDate!;
+      endsAt = EventTime.toUtc(
+        date: endDate,
+        time: endTime,
+        timezone: _timezoneController.text,
+      );
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Check the date, time and IANA time zone.')),
+      );
+      return;
+    }
+    if (!endsAt.isAfter(startsAt)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('End time must be later than start time.')),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final repository = EventRepository();
+      var imagePath = _imagePath;
+      if (_newImage != null) imagePath = await repository.uploadImage(_eventId!, _newImage!);
+      final updated = await repository.update(
+        id: _eventId!,
+        title: _eventNameController.text,
+        description: _descriptionController.text,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        timezone: _timezoneController.text.trim(),
+        location: _locationController.text,
+        capacity: int.tryParse(_capacityController.text.trim()),
+        status: eventStatus,
+        imagePath: imagePath,
+      );
+      if (mounted) Navigator.pop(context, updated.toJson());
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -277,7 +342,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // EVENT IMAGE
               Container(
                 width: double.infinity,
                 height: 190,
@@ -328,7 +392,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 22),
 
-              // EVENT NAME
               _buildLabel('Event Name', required: true),
 
               const SizedBox(height: 8),
@@ -350,7 +413,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 20),
 
-              // DATE
               _buildLabel('Date', required: true),
 
               const SizedBox(height: 8),
@@ -372,7 +434,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 20),
 
-              // START + END TIME
               Row(
                 children: [
                   Expanded(
@@ -435,8 +496,27 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 20),
 
-              // LOCATION
-              _buildLabel('Location', required: true),
+              _buildLabel('Time zone', required: true),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _timezoneController,
+                decoration: _inputDecoration(
+                  hintText: 'IANA name, e.g. Asia/Kolkata',
+                  icon: Icons.public,
+                ),
+                validator: (value) {
+                  try {
+                    tz.getLocation(value?.trim() ?? '');
+                    return null;
+                  } catch (_) {
+                    return 'Enter a valid IANA time zone.';
+                  }
+                },
+              ),
+
+              const SizedBox(height: 20),
+
+              _buildLabel('Location'),
 
               const SizedBox(height: 8),
 
@@ -446,19 +526,12 @@ class _EditEventScreenState extends State<EditEventScreen> {
                   hintText: 'Enter event location',
                   icon: Icons.location_on_outlined,
                 ),
-                validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter location';
-                  }
-
-                  return null;
-                },
+                validator: (_) => null,
               ),
 
               const SizedBox(height: 20),
 
-              // DESCRIPTION
-              _buildLabel('Description', required: true),
+              _buildLabel('Description'),
 
               const SizedBox(height: 8),
 
@@ -470,19 +543,12 @@ class _EditEventScreenState extends State<EditEventScreen> {
                   hintText: 'Tell people about your event...',
                   icon: Icons.description_outlined,
                 ),
-                validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter description';
-                  }
-
-                  return null;
-                },
+                validator: (_) => null,
               ),
 
               const SizedBox(height: 12),
 
-              // CAPACITY
-              _buildLabel('Capacity', required: true),
+              _buildLabel('Capacity (optional)'),
 
               const SizedBox(height: 8),
 
@@ -494,9 +560,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
                   icon: Icons.people_outline,
                 ),
                 validator: (text) {
-                  if (text == null || text.trim().isEmpty) {
-                    return 'Please enter capacity';
-                  }
+                  if (text == null || text.trim().isEmpty) return null;
 
                   final capacity = int.tryParse(text);
 
@@ -510,7 +574,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 20),
 
-              // EVENT STATUS
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -557,13 +620,18 @@ class _EditEventScreenState extends State<EditEventScreen> {
                       ),
                     ),
 
-                    Switch(
-                      value: isPublished,
-                      activeThumbColor: AppColors.primary,
-                      onChanged: (value) {
-                        setState(() {
-                          isPublished = value;
-                        });
+                    DropdownButton<EventStatus>(
+                      value: eventStatus,
+                      items: EventStatus.values
+                          .map(
+                            (status) => DropdownMenuItem(
+                              value: status,
+                              child: Text(status.databaseValue),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (status) {
+                        if (status != null) setState(() => eventStatus = status);
                       },
                     ),
                   ],
@@ -572,7 +640,6 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
               const SizedBox(height: 25),
 
-              // ACTION BUTTONS
               Row(
                 children: [
                   Expanded(
@@ -593,13 +660,19 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: _saveChanges,
+                      onPressed: _saving || _eventId == null ? null : _saveChanges,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 15),
                       ),
-                      child: const Text('Save Changes'),
+                      child: _saving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Save Changes'),
                     ),
                   ),
                 ],

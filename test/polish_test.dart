@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:rx_events/core/data/demo_events.dart';
 import 'package:rx_events/core/routes/app_routes.dart';
 import 'package:rx_events/core/theme/app_theme.dart';
 import 'package:rx_events/core/theme/theme_controller.dart';
@@ -25,84 +24,15 @@ import 'package:rx_events/screens/settings/settings_screen.dart';
 
 void main() {
   group('Notifications', () {
-    Future<void> pumpNotifications(WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme,
-          routes: {
-            AppRoutes.bookings: (_) =>
-                Scaffold(appBar: AppBar(), body: const Text('BOOKINGS_SCREEN')),
-            AppRoutes.payments: (_) =>
-                Scaffold(appBar: AppBar(), body: const Text('PAYMENTS_SCREEN')),
-          },
-          home: const NotificationsScreen(),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('renders the local dataset and derived statistics', (
-      tester,
-    ) async {
-      await pumpNotifications(tester);
-
-      // Top statistics come from the dataset (9 items, 5 unread, 2 important).
-      expect(find.text('9'), findsOneWidget);
-      expect(find.text('5'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
-
-      // Notification cards are present in the body of the screen.
-      expect(find.text('New booking received'), findsOneWidget);
-      expect(find.text('Payment received'), findsOneWidget);
-      expect(find.text('Event starts in 2 days'), findsOneWidget);
-
-      // Scroll to the end of the list to prove the rest is rendered too.
-      await tester.drag(find.byType(ListView), const Offset(0, -1200));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Attendees checked in'), findsOneWidget);
-      expect(find.text('Booking cancelled'), findsOneWidget);
-    });
-
-    testWidgets('category filter and search narrow the visible list', (
-      tester,
-    ) async {
-      await pumpNotifications(tester);
-
-      await tester.tap(find.text('Payments'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Payment received'), findsOneWidget);
-      expect(find.text('Payment still pending'), findsOneWidget);
-      expect(find.text('Employee assigned'), findsNothing);
-
-      await tester.tap(find.text('All').last);
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byType(TextField), 'Chimuka');
-      await tester.pumpAndSettle();
-
-      expect(find.text('New booking received'), findsOneWidget);
+    testWidgets('explains that server notifications are not configured', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const NotificationsScreen(),
+      ));
+      expect(find.text('No server notifications yet'), findsOneWidget);
+      expect(find.textContaining('does not display local sample alerts'), findsOneWidget);
+      expect(find.textContaining('push delivery need a notification service'), findsOneWidget);
       expect(find.text('Payment received'), findsNothing);
-    });
-
-    testWidgets('tapping a notification marks it read and opens its screen', (
-      tester,
-    ) async {
-      await pumpNotifications(tester);
-
-      await tester.tap(find.text('New booking received'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('BOOKINGS_SCREEN'), findsOneWidget);
-
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-
-      // One notification was marked as read, so Unread dropped from 5 to 4.
-      expect(find.text('9'), findsOneWidget);
-      expect(find.text('4'), findsOneWidget);
     });
   });
 
@@ -169,30 +99,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      final darkSurfaces = find.byWidgetPredicate((widget) {
-        if (widget is! Container) {
-          return false;
-        }
-
-        final decoration = widget.decoration;
-
-        return decoration is BoxDecoration &&
-            decoration.color == const Color(0xFF1E293B);
-      });
-
-      expect(darkSurfaces, findsWidgets);
-
-      final lightSurfaces = find.byWidgetPredicate((widget) {
-        if (widget is! Container) {
-          return false;
-        }
-
-        final decoration = widget.decoration;
-
-        return decoration is BoxDecoration && decoration.color == Colors.white;
-      });
-
-      expect(lightSurfaces, findsNothing);
+      expect(find.text('No server notifications yet'), findsOneWidget);
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.backgroundColor, const Color(0xFF0F172A));
     });
 
     testWidgets('light mode keeps the original white cards', (tester) async {
@@ -209,28 +118,13 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      final whiteSurfaces = find.byWidgetPredicate((widget) {
-        if (widget is! Container) {
-          return false;
-        }
-
-        final decoration = widget.decoration;
-
-        return decoration is BoxDecoration && decoration.color == Colors.white;
-      });
-
-      expect(whiteSurfaces, findsWidgets);
+      expect(find.text('No server notifications yet'), findsOneWidget);
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.backgroundColor, AppTheme.lightTheme.scaffoldBackgroundColor);
     });
   });
 
   group('Event details data flow', () {
-    Finder assetImage(String assetName) => find.byWidgetPredicate(
-      (widget) =>
-          widget is Image &&
-          widget.image is AssetImage &&
-          (widget.image as AssetImage).assetName == assetName,
-    );
-
     testWidgets('shows the event data passed through the route', (
       tester,
     ) async {
@@ -245,7 +139,16 @@ void main() {
                   onPressed: () => Navigator.pushNamed(
                     context,
                     AppRoutes.eventDetails,
-                    arguments: DemoEvents.byTitle('Annual Business Meetup'),
+                    arguments: <String, Object?>{
+                      'title': 'Organizer Conference',
+                      'description': 'Planning notes from the organizer.',
+                      'starts_at': '2026-12-01T10:00:00.000Z',
+                      'ends_at': '2026-12-01T12:00:00.000Z',
+                      'timezone': 'UTC',
+                      'location': 'Main Hall',
+                      'capacity': 120,
+                      'status': 'draft',
+                    },
                   ),
                   child: const Text('OPEN_EVENT'),
                 ),
@@ -258,103 +161,41 @@ void main() {
       await tester.tap(find.text('OPEN_EVENT'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Annual Business Meetup'), findsWidgets);
-      expect(find.textContaining('full-day meetup'), findsWidgets);
-      expect(assetImage('assets/images/business_event.jpg'), findsWidgets);
-      expect(find.text('120 Registered'), findsWidgets);
+      expect(find.text('Organizer Conference'), findsOneWidget);
+      expect(find.textContaining('Planning notes from the organizer.'), findsWidgets);
+      expect(find.text('120 Capacity'), findsOneWidget);
+      expect(find.text('Draft'), findsOneWidget);
     });
 
-    testWidgets('feature chips open local demo information', (tester) async {
+    testWidgets('does not show unconfigured speaker or certificate data', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
           routes: {AppRoutes.eventDetails: (_) => const EventDetailsScreen()},
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.eventDetails,
-                    arguments: DemoEvents.byTitle('Tech Conference 2026'),
-                  ),
-                  child: const Text('OPEN_EVENT'),
-                ),
-              ),
-            ),
-          ),
+          home: const EventDetailsScreen(),
         ),
       );
-
-      await tester.tap(find.text('OPEN_EVENT'));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Networking'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Networking'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Networking Session'), findsOneWidget);
-      expect(find.textContaining('Tech Conference 2026'), findsWidgets);
-
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Networking Session'), findsNothing);
+      expect(find.text('Networking'), findsNothing);
+      expect(find.text('Dr. Meera Shah - Keynote, industry trends'), findsNothing);
+      expect(find.textContaining('demo digital certificate'), findsNothing);
     });
 
-    testWidgets('a dashboard event opens its own details with its image', (
-      tester,
-    ) async {
+    testWidgets('reports show no demo metrics when backend is unavailable', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          routes: {AppRoutes.eventDetails: (_) => const EventDetailsScreen()},
-          home: const DashboardScreen(),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Annual Business Meetup'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Annual Business Meetup'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Annual Business Meetup'), findsWidgets);
-      expect(assetImage('assets/images/business_event.jpg'), findsWidgets);
-      expect(find.textContaining('founders, managers'), findsWidgets);
-    });
-
-    testWidgets('a top performing report event opens that same event', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme,
-          routes: {AppRoutes.eventDetails: (_) => const EventDetailsScreen()},
           home: const ReportsScreen(),
         ),
       );
-
       await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Music Festival'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Music Festival'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Music Festival'), findsWidgets);
-      expect(assetImage('assets/images/music_festival.jpg'), findsWidgets);
-      expect(find.text('Draft'), findsWidgets);
+      expect(find.text('Organizer activity'), findsNothing);
+      expect(find.textContaining('Something went wrong'), findsOneWidget);
+      expect(find.textContaining('Revenue'), findsNothing);
     });
   });
 
   group('Login forgot password', () {
-    testWidgets('validates the email and shows a demo confirmation', (
+    testWidgets('validates the email before a password reset request', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -386,15 +227,8 @@ void main() {
       expect(find.text('Please enter a valid email'), findsOneWidget);
 
       await tester.enterText(find.byType(TextFormField), 'hilda@rxevents.com');
-      await tester.tap(find.text('Send Reset Link'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(
-          'Demo mode: password reset instructions would be sent to this email.',
-        ),
-        findsOneWidget,
-      );
+      await tester.pump();
+      expect(find.text('Please enter a valid email'), findsNothing);
     });
   });
 

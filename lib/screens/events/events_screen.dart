@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../core/data/demo_events.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
+import '../../models/event.dart';
+import '../../services/app_error.dart';
+import '../../services/event_repository.dart';
 
 class EventsScreen extends StatefulWidget {
   const EventsScreen({super.key});
@@ -14,17 +16,71 @@ class EventsScreen extends StatefulWidget {
 
 class _EventsScreenState extends State<EventsScreen> {
   String selectedFilter = 'All';
+  String searchQuery = '';
+  List<Map<String, String>> events = [];
+  bool _loading = true;
+  String? _error;
 
-  final List<Map<String, String>> events = [
-    for (final event in DemoEvents.all) {...event},
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final repository = EventRepository();
+      final result = await repository.list(search: searchQuery);
+      final cards = await Future.wait(result.map((event) async {
+        final start = event.startsAt.toLocal();
+        final image = await repository.signedImageUrl(event.imagePath);
+        return <String, String>{
+          'id': event.id,
+          'title': event.title,
+          'date': '${start.day.toString().padLeft(2, '0')}/'
+              '${start.month.toString().padLeft(2, '0')}/${start.year}',
+          'location': event.location ?? 'Location not set',
+          'status': event.status.databaseValue,
+          'description': event.description ?? '',
+          'organization_id': event.organizationId,
+          'created_by': event.createdBy,
+          'starts_at': event.startsAt.toIso8601String(),
+          'ends_at': event.endsAt.toIso8601String(),
+          'timezone': event.timezone,
+          'capacity': event.capacity?.toString() ?? '',
+          'image_path': event.imagePath ?? '',
+          'image': image ?? '',
+        };
+      }));
+      if (mounted) setState(() => events = cards);
+    } catch (error) {
+      if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   List<Map<String, String>> get filteredEvents {
-    if (selectedFilter == 'All') {
-      return events;
-    }
-
-    return events.where((event) => event['status'] == selectedFilter).toList();
+    final now = DateTime.now();
+    return events.where((event) {
+      final status = event['status'];
+      final end = DateTime.tryParse(event['ends_at'] ?? '');
+      return switch (selectedFilter) {
+        'All' => true,
+        'Published' => status == EventStatus.published.databaseValue,
+        'Upcoming' => status == EventStatus.published.databaseValue &&
+            (end?.isAfter(now) ?? false),
+        'Draft' => status == EventStatus.draft.databaseValue,
+        'Cancelled' => status == EventStatus.cancelled.databaseValue,
+        'Completed' => status == EventStatus.published.databaseValue &&
+            (end?.isBefore(now) ?? false),
+        _ => true,
+      };
+    }).toList();
   }
 
   void _showFilterOptions() {
@@ -49,7 +105,9 @@ class _EventsScreenState extends State<EventsScreen> {
                 const SizedBox(height: 15),
                 _buildFilterOption('All'),
                 _buildFilterOption('Upcoming'),
+                _buildFilterOption('Published'),
                 _buildFilterOption('Draft'),
+                _buildFilterOption('Cancelled'),
                 _buildFilterOption('Completed'),
               ],
             ),
@@ -104,6 +162,10 @@ class _EventsScreenState extends State<EventsScreen> {
             const SizedBox(height: 16),
 
             TextField(
+              onChanged: (value) {
+                searchQuery = value;
+                _load();
+              },
               decoration: InputDecoration(
                 hintText: 'Search events...',
                 prefixIcon: const Icon(Icons.search),
@@ -143,13 +205,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         AppRoutes.createEvent,
                       );
 
-                      if (!mounted || createdEvent is! Map<String, String>) {
-                        return;
-                      }
-
-                      setState(() {
-                        events.add(createdEvent);
-                      });
+                      if (mounted && createdEvent != null) await _load();
                     },
                     icon: const Icon(Icons.add),
                     label: const Text('Create'),
@@ -166,14 +222,30 @@ class _EventsScreenState extends State<EventsScreen> {
             const SizedBox(height: 20),
 
             Expanded(
-              child: filteredEvents.isEmpty
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!),
+                          const SizedBox(height: 12),
+                          ElevatedButton(onPressed: _load, child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  : filteredEvents.isEmpty
                   ? const Center(
                       child: Text(
                         'No events found.',
                         style: TextStyle(color: Colors.grey, fontSize: 16),
                       ),
                     )
-                  : ListView.separated(
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       itemCount: filteredEvents.length,
                       separatorBuilder: (context, index) =>
                           const SizedBox(height: 16),
@@ -182,7 +254,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
                         return _buildEventCard(event: event);
                       },
-                    ),
+                    )),
             ),
           ],
         ),
@@ -194,8 +266,13 @@ class _EventsScreenState extends State<EventsScreen> {
     final title = event['title'] ?? '';
     final date = event['date'] ?? '';
     final location = event['location'] ?? '';
-    final status = event['status'] ?? '';
     final image = event['image'] ?? '';
+    final rawStatus = event['status'] ?? '';
+    final status = switch (rawStatus) {
+      'published' => 'Published',
+      'cancelled' => 'Cancelled',
+      _ => 'Draft',
+    };
 
     return Card(
       elevation: 2,
@@ -219,6 +296,13 @@ class _EventsScreenState extends State<EventsScreen> {
                 height: double.infinity,
                 child: image.isEmpty
                     ? _buildImageFallback()
+                    : image.startsWith('http')
+                    ? Image.network(
+                        image,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            _buildImageFallback(),
+                      )
                     : Image.asset(
                         image,
                         fit: BoxFit.cover,

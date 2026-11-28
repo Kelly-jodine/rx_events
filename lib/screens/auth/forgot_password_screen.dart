@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/theme_x.dart';
+import '../../services/app_error.dart';
+import '../../services/auth_repository.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -13,6 +15,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -20,18 +23,28 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _sendResetLink() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Demo mode: password reset instructions would be sent to this email.',
+  Future<void> _sendResetLink() async {
+    if (_sending || !_formKey.currentState!.validate()) return;
+    setState(() => _sending = true);
+    try {
+      await AuthRepository().sendPasswordReset(_emailController.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'If an account exists for that email, password reset instructions were sent.',
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -47,6 +60,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
           child: Form(
             key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
 
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -79,7 +93,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
                 const SizedBox(height: 35),
 
-                // EMAIL
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -105,18 +118,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
                 const SizedBox(height: 30),
 
-                // SEND RESET LINK
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: _sendResetLink,
-                    child: const Text('Send Reset Link'),
+                    onPressed: _sending ? null : _sendResetLink,
+                    child: _sending
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Send Reset Link'),
                   ),
                 ),
 
                 const SizedBox(height: 15),
 
-                // BACK TO LOGIN
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [

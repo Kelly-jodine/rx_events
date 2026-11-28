@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
+import '../../models/event.dart';
+import '../../models/reservation.dart';
+import '../../services/app_error.dart';
+import '../../services/event_repository.dart';
+import '../../services/reservation_repository.dart';
 
 class BookingsScreen extends StatefulWidget {
   const BookingsScreen({super.key});
@@ -12,235 +17,215 @@ class BookingsScreen extends StatefulWidget {
 }
 
 class _BookingsScreenState extends State<BookingsScreen> {
+  final _repository = ReservationRepository();
+  final _searchController = TextEditingController();
+  List<Reservation> _reservations = const [];
+  List<Event> _events = const [];
   String selectedFilter = 'All';
   String searchQuery = '';
+  bool _loading = true;
+  String? _error;
 
-  final List<Map<String, String>> bookings = [
-    {
-      'id': 'BK - 1025',
-      'customer': 'John Smith',
-      'phone': '+91 9876543210',
-      'email': 'john@email.com',
-      'event': 'Tech Conference',
-      'seats': '2',
-      'payment': 'Paid',
-      'status': 'Confirmed',
-      'date': '28 September 2026',
-    },
-    {
-      'id': 'BK - 1026',
-      'customer': 'Sarah Johnson',
-      'phone': '+91 9876543211',
-      'email': 'sarah@email.com',
-      'event': 'Wedding Expo',
-      'seats': '3',
-      'payment': 'Pending',
-      'status': 'Pending',
-      'date': '2 October 2026',
-    },
-    {
-      'id': 'BK - 1027',
-      'customer': 'Michael Brown',
-      'phone': '+91 9876543212',
-      'email': 'michael@email.com',
-      'event': 'Summer Music Festival',
-      'seats': '4',
-      'payment': 'Paid',
-      'status': 'Cancelled',
-      'date': '5 October 2026',
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
-  List<Map<String, String>> get filteredBookings {
-    return bookings.where((booking) {
-      final matchesFilter =
-          selectedFilter == 'All' || booking['status'] == selectedFilter;
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
-      final query = searchQuery.toLowerCase();
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait<Object>([
+        _repository.list(),
+        EventRepository().list(status: EventStatus.published),
+      ]);
+      if (mounted) {
+        setState(() {
+          _reservations = results[0] as List<Reservation>;
+          _events = results[1] as List<Event>;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
-      final matchesSearch =
-          booking['id']!.toLowerCase().contains(query) ||
-          booking['customer']!.toLowerCase().contains(query) ||
-          booking['event']!.toLowerCase().contains(query);
-
-      return matchesFilter && matchesSearch;
+  List<Reservation> get _filtered {
+    final query = searchQuery.trim().toLowerCase();
+    return _reservations.where((reservation) {
+      final statusMatches = selectedFilter == 'All' ||
+          reservation.status.databaseValue == selectedFilter.toLowerCase();
+      final text = [
+        reservation.id,
+        reservation.contactName,
+        reservation.contactEmail,
+        reservation.eventTitle ?? '',
+      ].join(' ').toLowerCase();
+      return statusMatches && text.contains(query);
     }).toList();
   }
 
-  void _showFilterOptions() {
-    showModalBottomSheet(
+  Future<void> _chooseFilter() async {
+    const filters = ['All', 'Pending', 'Confirmed', 'Rejected', 'Cancelled'];
+    final value = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: context.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: filters
+              .map((filter) => ListTile(
+                    title: Text(filter),
+                    trailing: selectedFilter == filter
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => Navigator.pop(context, filter),
+                  ))
+              .toList(),
+        ),
       ),
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Filter Bookings',
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                    color: context.textPrimary,
-                  ),
-                ),
+    );
+    if (value != null && mounted) setState(() => selectedFilter = value);
+  }
 
-                const SizedBox(height: 18),
+  void _openDetails(Reservation reservation) {
+    final args = reservation.toJson()
+      ..['events'] = {
+        'title': reservation.eventTitle,
+        'starts_at': reservation.eventStartsAt?.toUtc().toIso8601String(),
+      };
+    Navigator.pushNamed(context, AppRoutes.bookingDetails, arguments: args)
+        .then((_) => _load());
+  }
 
-                _buildFilterOption('All'),
-                _buildFilterOption('Confirmed'),
-                _buildFilterOption('Pending'),
-                _buildFilterOption('Cancelled'),
-              ],
-            ),
+  Future<void> _createReservation() async {
+    if (_events.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Create and publish an event before recording a reservation.'),
+      ));
+      return;
+    }
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final phone = TextEditingController();
+    final quantity = TextEditingController(text: '1');
+    var eventId = _events.first.id;
+    final submit = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: const Text('Record a reservation'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            initialValue: eventId,
+            decoration: const InputDecoration(labelText: 'Published event'),
+            items: _events.map((event) => DropdownMenuItem(value: event.id, child: Text(event.title, overflow: TextOverflow.ellipsis))).toList(),
+            onChanged: (value) { if (value != null) setDialogState(() => eventId = value); },
           ),
-        );
-      },
-    );
-  }
-
-  Widget _buildFilterOption(String filter) {
-    final isSelected = selectedFilter == filter;
-
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-        color: context.accent,
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Guest name')),
+          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Guest email')),
+          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone (optional)')),
+          TextField(controller: quantity, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Seats')),
+          const SizedBox(height: 8),
+          const Text('The reservation is saved as pending. Capacity is checked by the database.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save reservation')),
+        ],
       ),
-      title: Text(filter),
-      onTap: () {
-        setState(() {
-          selectedFilter = filter;
-        });
-
-        Navigator.pop(context);
-      },
-    );
-  }
-
-  void _openBookingDetails(Map<String, String> booking) {
-    Navigator.pushNamed(context, AppRoutes.bookingDetails, arguments: booking);
+    ));
+    if (submit == true) {
+      final seatCount = int.tryParse(quantity.text.trim());
+      if (name.text.trim().isEmpty || email.text.trim().isEmpty || seatCount == null || seatCount <= 0) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a guest name, email, and positive seat count.')));
+      } else {
+        try {
+          await _repository.create(
+            eventId: eventId,
+            contactName: name.text,
+            contactEmail: email.text,
+            contactPhone: phone.text,
+            quantity: seatCount,
+          );
+          await _load();
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reservation recorded as pending.')));
+        } catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userFacingError(error))));
+        }
+      }
+    }
+    name.dispose(); email.dispose(); phone.dispose(); quantity.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.bg,
-
       appBar: AppBar(
         title: const Text('Bookings'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+          IconButton(onPressed: _createReservation, icon: const Icon(Icons.add), tooltip: 'Record reservation'),
+        ],
       ),
-
       body: Padding(
         padding: const EdgeInsets.all(20),
-
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // HEADER
-            Text(
-              'Manage Bookings',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                color: context.textPrimary,
-              ),
-            ),
-
+            Text('Manage bookings', style: TextStyle(
+              fontSize: 25, fontWeight: FontWeight.bold, color: context.textPrimary,
+            )),
             const SizedBox(height: 6),
-
-            const Text(
-              'View and manage all event reservations.',
-              style: TextStyle(color: Colors.grey, fontSize: 14),
-            ),
-
+            const Text('Reservations received for your events.', style: TextStyle(color: Colors.grey)),
             const SizedBox(height: 18),
-
-            // SEARCH
             TextField(
-              onChanged: (value) {
-                setState(() {
-                  searchQuery = value;
-                });
-              },
+              controller: _searchController,
+              onChanged: (value) => setState(() => searchQuery = value),
               decoration: InputDecoration(
-                hintText: 'Search bookings...',
-                prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                hintText: 'Search by guest, email, or event',
+                prefixIcon: const Icon(Icons.search),
                 filled: true,
                 fillColor: context.card,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
               ),
             ),
-
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _chooseFilter,
+              icon: const Icon(Icons.filter_list),
+              label: Text(selectedFilter),
+            ),
             const SizedBox(height: 12),
-
-            // FILTER
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _showFilterOptions,
-                icon: const Icon(Icons.filter_list, size: 18),
-                label: Text(
-                  selectedFilter == 'All' ? 'Filter' : selectedFilter,
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: context.accent,
-                  side: const BorderSide(color: AppColors.primary),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 18),
-
-            // BOOKING LIST
             Expanded(
-              child: filteredBookings.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.event_busy_outlined,
-                            size: 55,
-                            color: Colors.grey,
-                          ),
-                          SizedBox(height: 12),
-                          Text(
-                            'No bookings found.',
-                            style: TextStyle(color: Colors.grey, fontSize: 16),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: filteredBookings.length,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(height: 14),
-                      itemBuilder: (context, index) {
-                        final booking = filteredBookings[index];
-
-                        return _buildBookingCard(booking);
-                      },
-                    ),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? _MessageState(message: _error!, action: _load)
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          child: _filtered.isEmpty
+                              ? ListView(children: const [
+                                  SizedBox(height: 130),
+                                  _EmptyBookings(),
+                                ])
+                              : ListView.separated(
+                                  itemCount: _filtered.length,
+                                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                                  itemBuilder: (context, index) => _bookingCard(_filtered[index]),
+                                ),
+                        ),
             ),
           ],
         ),
@@ -248,215 +233,66 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
   }
 
-  Widget _buildBookingCard(Map<String, String> booking) {
-    final status = booking['status']!;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: () {
-        _openBookingDetails(booking);
-      },
-      child: Card(
-        elevation: 1.5,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+  Widget _bookingCard(Reservation reservation) {
+    final startsAt = reservation.eventStartsAt?.toLocal();
+    final statusColor = switch (reservation.status) {
+      ReservationStatus.confirmed => context.accentStrong,
+      ReservationStatus.pending => context.warningText,
+      _ => context.textMuted,
+    };
+    return Card(
+      color: context.card,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openDetails(reservation),
         child: Padding(
           padding: const EdgeInsets.all(16),
-
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // TOP ROW
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: context.tintSurface,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.confirmation_number_outlined,
-                      color: context.accent,
-                    ),
-                  ),
-
-                  const SizedBox(width: 12),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Booking #${booking['id']!.replaceAll('BK - ', '')}',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: context.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          booking['customer']!,
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  _buildStatusBadge(status),
-                ],
-              ),
-
-              const SizedBox(height: 14),
-
-              const Divider(height: 1),
-
-              const SizedBox(height: 12),
-
-              // EVENT
-              Row(
-                children: [
-                  Icon(Icons.event_outlined, size: 18, color: context.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      booking['event']!,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 8),
-
-              // DATE + SEATS
-              Row(
-                children: [
-                  const Icon(
-                    Icons.calendar_today_outlined,
-                    size: 16,
-                    color: Colors.grey,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      booking['date']!,
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ),
-
-                  const Icon(
-                    Icons.people_outline,
-                    size: 17,
-                    color: Colors.grey,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${booking['seats']} seats',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 12),
-
-              // PAYMENT + DETAILS
-              Row(
-                children: [
-                  Icon(
-                    booking['payment'] == 'Paid'
-                        ? Icons.check_circle_outline
-                        : Icons.access_time,
-                    size: 17,
-                    color: booking['payment'] == 'Paid'
-                        ? context.accent
-                        : Colors.orange,
-                  ),
-
-                  const SizedBox(width: 6),
-
-                  Text(
-                    booking['payment']!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: booking['payment'] == 'Paid'
-                          ? context.accentStrong
-                          : context.warningText,
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  Text(
-                    'View Details →',
-                    style: TextStyle(
-                      color: context.accent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.confirmation_number_outlined, color: context.accent),
+              const SizedBox(width: 10),
+              Expanded(child: Text(reservation.contactName, style: TextStyle(fontWeight: FontWeight.bold, color: context.textPrimary))),
+              Text(_statusLabel(reservation.status), style: TextStyle(color: statusColor, fontWeight: FontWeight.w600)),
+            ]),
+            const SizedBox(height: 10),
+            Text(reservation.eventTitle ?? 'Event', style: TextStyle(color: context.textPrimary)),
+            const SizedBox(height: 6),
+            Text('${reservation.quantity} seat${reservation.quantity == 1 ? '' : 's'} • ${startsAt == null ? 'Date unavailable' : _date(startsAt)}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 6),
+            Text(reservation.contactEmail, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          ]),
         ),
       ),
     );
   }
 
-  Widget _buildStatusBadge(String status) {
-    Color backgroundColor;
-    Color textColor;
-    IconData icon;
+  static String _date(DateTime date) => '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
 
-    switch (status) {
-      case 'Confirmed':
-        backgroundColor = context.tintSurface;
-        textColor = context.accentStrong;
-        icon = Icons.check_circle_outline;
-        break;
+  static String _statusLabel(ReservationStatus status) => switch (status) {
+    ReservationStatus.pending => 'Pending',
+    ReservationStatus.confirmed => 'Confirmed',
+    ReservationStatus.rejected => 'Rejected',
+    ReservationStatus.cancelled => 'Cancelled',
+  };
+}
 
-      case 'Pending':
-        backgroundColor = context.warningSurface;
-        textColor = context.warningText;
-        icon = Icons.access_time;
-        break;
+class _MessageState extends StatelessWidget {
+  const _MessageState({required this.message, required this.action});
+  final String message;
+  final VoidCallback action;
+  @override
+  Widget build(BuildContext context) => Center(child: Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [Text(message, textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton(onPressed: action, child: const Text('Retry'))],
+  ));
+}
 
-      default:
-        backgroundColor = context.dangerSurface;
-        textColor = context.dangerText;
-        icon = Icons.cancel_outlined;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: textColor),
-          const SizedBox(width: 4),
-          Text(
-            status,
-            style: TextStyle(
-              color: textColor,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+class _EmptyBookings extends StatelessWidget {
+  const _EmptyBookings();
+  @override
+  Widget build(BuildContext context) => const Center(child: Column(children: [
+    Icon(Icons.event_busy_outlined, size: 52, color: Colors.grey),
+    SizedBox(height: 10),
+    Text('No reservations found.', style: TextStyle(color: Colors.grey)),
+  ]));
 }

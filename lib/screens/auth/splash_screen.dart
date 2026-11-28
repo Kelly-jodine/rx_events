@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../core/supabase/supabase_runtime.dart';
 import '../../core/routes/app_routes.dart';
+import 'backend_setup_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -22,10 +24,6 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
 
-    // ----------------------------------------------------------
-    // LOGO ANIMATION
-    // ----------------------------------------------------------
-
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -42,17 +40,22 @@ class _SplashScreenState extends State<SplashScreen>
 
     _animationController.forward();
 
-    // ----------------------------------------------------------
-    // NAVIGATION TO ONBOARDING
-    // ----------------------------------------------------------
-
     _navigationTimer = Timer(const Duration(seconds: 3), _goToOnboarding);
   }
 
   void _goToOnboarding() {
     if (!mounted) return;
-
-    Navigator.pushReplacementNamed(context, AppRoutes.onboarding);
+    if (!SupabaseRuntime.isConfigured) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const BackendSetupScreen()),
+      );
+      return;
+    }
+    final destination = SupabaseRuntime.client.auth.currentSession == null
+        ? AppRoutes.onboarding
+        : AppRoutes.dashboard;
+    Navigator.pushReplacementNamed(context, destination);
   }
 
   @override
@@ -79,9 +82,6 @@ class _SplashScreenState extends State<SplashScreen>
 
         child: Stack(
           children: [
-            // --------------------------------------------------
-            // DECORATIVE BACKGROUND CIRCLES
-            // --------------------------------------------------
             Positioned(
               top: -80,
               left: -70,
@@ -106,9 +106,6 @@ class _SplashScreenState extends State<SplashScreen>
               child: _buildBackgroundCircle(size: 240, opacity: 0.07),
             ),
 
-            // --------------------------------------------------
-            // MAIN CONTENT
-            // --------------------------------------------------
             Center(
               child: FadeTransition(
                 opacity: _fadeAnimation,
@@ -117,9 +114,6 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // ----------------------------------------
-                      // RX LOGO
-                      // ----------------------------------------
                       Container(
                         width: 105,
                         height: 105,
@@ -158,9 +152,6 @@ class _SplashScreenState extends State<SplashScreen>
 
                       const SizedBox(height: 24),
 
-                      // ----------------------------------------
-                      // APP NAME
-                      // ----------------------------------------
                       const Text(
                         'Rx Events',
                         style: TextStyle(
@@ -173,9 +164,6 @@ class _SplashScreenState extends State<SplashScreen>
 
                       const SizedBox(height: 8),
 
-                      // ----------------------------------------
-                      // TAGLINE
-                      // ----------------------------------------
                       const Text(
                         'Plan. Manage. Celebrate.',
                         style: TextStyle(
@@ -188,9 +176,6 @@ class _SplashScreenState extends State<SplashScreen>
 
                       const SizedBox(height: 18),
 
-                      // ----------------------------------------
-                      // SMALL DECORATIVE LINE
-                      // ----------------------------------------
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -219,9 +204,6 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // --------------------------------------------------
-            // LOADING SECTION
-            // --------------------------------------------------
             Positioned(
               left: 0,
               right: 0,
@@ -252,9 +234,6 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // --------------------------------------------------
-            // VERSION
-            // --------------------------------------------------
             const Positioned(
               bottom: 20,
               left: 0,
@@ -271,10 +250,6 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
   }
-
-  // ------------------------------------------------------------
-  // BACKGROUND CIRCLE
-  // ------------------------------------------------------------
 
   Widget _buildBackgroundCircle({
     required double size,

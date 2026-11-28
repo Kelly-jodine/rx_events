@@ -1,12 +1,49 @@
 import 'package:flutter/material.dart';
 
-import '../../core/data/demo_events.dart';
+import '../../models/event.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_x.dart';
+import '../../services/active_organization.dart';
+import '../../services/app_error.dart';
+import '../../services/auth_repository.dart';
+import '../../services/dashboard_repository.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  late Future<DashboardSummary> _summary;
+
+  @override
+  void initState() {
+    super.initState();
+    _summary = DashboardRepository().load();
+  }
+
+  Map<String, String> _eventCardData(Event event) {
+    final date = event.startsAt.toLocal();
+    return {
+      'id': event.id,
+      'title': event.title,
+      'date': '${date.day.toString().padLeft(2, '0')}/'
+          '${date.month.toString().padLeft(2, '0')}/${date.year}',
+      'location': event.location ?? 'Location not set',
+      'status': event.status.databaseValue,
+      'description': event.description ?? '',
+      'organization_id': event.organizationId,
+      'created_by': event.createdBy,
+      'starts_at': event.startsAt.toIso8601String(),
+      'ends_at': event.endsAt.toIso8601String(),
+      'timezone': event.timezone,
+      'capacity': event.capacity?.toString() ?? '',
+      'image_path': event.imagePath ?? '',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +81,7 @@ class DashboardScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 5),
                     Text(
-                      'Hilda',
+                      ActiveOrganization.organization?.name ?? 'Organizer',
                       style: TextStyle(color: Colors.white70, fontSize: 14),
                     ),
                   ],
@@ -79,50 +116,48 @@ class DashboardScreen extends StatelessWidget {
                 },
               ),
 
-              ListTile(
-                leading: const Icon(Icons.book_online_outlined),
-                title: const Text('Bookings'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, AppRoutes.bookings);
-                },
-              ),
-
-              ListTile(
-                leading: const Icon(Icons.people_outline),
-                title: const Text('Attendees'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, AppRoutes.attendees);
-                },
-              ),
-
-              ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: const Text('Employees'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, AppRoutes.employees);
-                },
-              ),
-
-              ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('Payments'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, AppRoutes.payments);
-                },
-              ),
-
-              ListTile(
-                leading: const Icon(Icons.bar_chart_outlined),
-                title: const Text('Reports'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, AppRoutes.reports);
-                },
-              ),
+              if (ActiveOrganization.isOwner) ...[
+                ListTile(
+                  leading: const Icon(Icons.book_online_outlined),
+                  title: const Text('Bookings'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, AppRoutes.bookings);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.people_outline),
+                  title: const Text('Participants'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, AppRoutes.attendees);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.badge_outlined),
+                  title: const Text('Staff contacts'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, AppRoutes.employees);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: const Text('Payments'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, AppRoutes.payments);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.bar_chart_outlined),
+                  title: const Text('Reports'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.pushNamed(context, AppRoutes.reports);
+                  },
+                ),
+              ],
 
               ListTile(
                 leading: const Icon(Icons.notifications_outlined),
@@ -240,8 +275,50 @@ class DashboardScreen extends StatelessWidget {
         ],
       ),
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 25),
+      body: FutureBuilder<DashboardSummary>(
+        future: _summary,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(userFacingError(snapshot.error!)),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () => setState(() {
+                        _summary = DashboardRepository().load();
+                      }),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          final summary = snapshot.data!;
+          final upcoming = summary.events
+              .where((event) =>
+                  event.status == EventStatus.published &&
+                  event.startsAt.isAfter(DateTime.now()))
+              .toList()
+            ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+          final recent = summary.events.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return RefreshIndicator(
+            onRefresh: () async {
+              final refresh = DashboardRepository().load();
+              setState(() => _summary = refresh);
+              await refresh;
+            },
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 25),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -266,7 +343,7 @@ class DashboardScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Good Morning, Hilda 👋',
+                          'Welcome, ${ActiveOrganization.organization?.name ?? 'Organizer'} 👋',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -306,7 +383,7 @@ class DashboardScreen extends StatelessWidget {
 
             const SizedBox(height: 12),
 
-            _buildUpcomingEventCard(context),
+            _buildUpcomingEventCard(context, upcoming.isEmpty ? null : upcoming.first),
 
             const SizedBox(height: 24),
 
@@ -404,9 +481,9 @@ class DashboardScreen extends StatelessWidget {
                 _buildOverviewCard(
                   context,
                   icon: Icons.event,
-                  value: '24',
+                  value: summary.events.length.toString(),
                   title: 'Events',
-                  growth: '+12%',
+                  growth: '${summary.publishedCount} published',
                   onTap: () {
                     Navigator.pushNamed(context, AppRoutes.events);
                   },
@@ -414,9 +491,9 @@ class DashboardScreen extends StatelessWidget {
                 _buildOverviewCard(
                   context,
                   icon: Icons.book_online,
-                  value: '18',
+                  value: summary.reservationCount?.toString() ?? '—',
                   title: 'Bookings',
-                  growth: '+8%',
+                  growth: summary.reservations == null ? 'Owner access' : 'Received',
                   onTap: () {
                     Navigator.pushNamed(context, AppRoutes.bookings);
                   },
@@ -424,21 +501,21 @@ class DashboardScreen extends StatelessWidget {
                 _buildOverviewCard(
                   context,
                   icon: Icons.people_outline,
-                  value: '486',
+                  value: summary.attendeeCount?.toString() ?? '—',
                   title: 'Attendees',
-                  growth: '+15%',
+                  growth: summary.attendeeCount == null ? 'Owner access' : 'Registered',
                   onTap: () {
                     Navigator.pushNamed(context, AppRoutes.attendees);
                   },
                 ),
                 _buildOverviewCard(
                   context,
-                  icon: Icons.payments_outlined,
-                  value: '₹6K',
-                  title: 'Revenue',
-                  growth: '+20%',
+                  icon: Icons.edit_note_outlined,
+                  value: summary.draftCount.toString(),
+                  title: 'Drafts',
+                  growth: '${summary.cancelledCount} cancelled',
                   onTap: () {
-                    Navigator.pushNamed(context, AppRoutes.payments);
+                    Navigator.pushNamed(context, AppRoutes.events);
                   },
                 ),
               ],
@@ -457,35 +534,48 @@ class DashboardScreen extends StatelessWidget {
 
             const SizedBox(height: 12),
 
-            _buildRecentEvent(
-              context,
-              DemoEvents.byTitle('Annual Business Meetup'),
-            ),
-
-            const SizedBox(height: 10),
-
-            _buildRecentEvent(
-              context,
-              DemoEvents.byTitle('Tech Conference 2026'),
-            ),
-
-            const SizedBox(height: 10),
-
-            _buildRecentEvent(context, DemoEvents.byTitle('Music Festival')),
+            if (recent.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text('No events yet. Create your first event.'),
+              )
+            else
+              ...recent.take(3).map(
+                (event) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildRecentEvent(context, _eventCardData(event)),
+                ),
+              ),
           ],
         ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildUpcomingEventCard(BuildContext context) {
+  Widget _buildUpcomingEventCard(BuildContext context, Event? event) {
+    if (event == null) {
+      return Container(
+        width: double.infinity,
+        height: 120,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: context.card,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: const Text('No upcoming published events.'),
+      );
+    }
+    final localStart = event.startsAt.toLocal();
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: () {
         Navigator.pushNamed(
           context,
           AppRoutes.eventDetails,
-          arguments: DemoEvents.byTitle('Tech Conference 2026'),
+          arguments: _eventCardData(event),
         );
       },
       child: Container(
@@ -499,13 +589,7 @@ class DashboardScreen extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: Image.asset(
-                'assets/images/tech_event.jpg',
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return _buildImageFallback(context);
-                },
-              ),
+              child: _buildImageFallback(context),
             ),
             Positioned.fill(
               child: Container(
@@ -547,8 +631,8 @@ class DashboardScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Tech Conference 2026',
+                      Text(
+                        event.title,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 21,
@@ -556,8 +640,8 @@ class DashboardScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      '28 September 2026 • Ahmedabad',
+                    Text(
+                      '${localStart.day}/${localStart.month}/${localStart.year} • ${event.location ?? 'Location not set'}',
                       style: TextStyle(color: Colors.white, fontSize: 13),
                     ),
                   ],
@@ -771,34 +855,36 @@ class DashboardScreen extends StatelessWidget {
                         subtitle: 'See your event schedule',
                         route: AppRoutes.calendar,
                       ),
-                      _buildQuickActionTile(
-                        sheetContext,
-                        icon: Icons.people_outline,
-                        title: 'Staff',
-                        subtitle: 'Manage employees',
-                        route: AppRoutes.employees,
-                      ),
-                      _buildQuickActionTile(
-                        sheetContext,
-                        icon: Icons.bar_chart_outlined,
-                        title: 'Reports',
-                        subtitle: 'Revenue and top events',
-                        route: AppRoutes.reports,
-                      ),
-                      _buildQuickActionTile(
-                        sheetContext,
-                        icon: Icons.book_online_outlined,
-                        title: 'Bookings',
-                        subtitle: 'Review bookings',
-                        route: AppRoutes.bookings,
-                      ),
-                      _buildQuickActionTile(
-                        sheetContext,
-                        icon: Icons.event_available_outlined,
-                        title: 'Attendees',
-                        subtitle: 'View registered guests',
-                        route: AppRoutes.attendees,
-                      ),
+                      if (ActiveOrganization.isOwner) ...[
+                        _buildQuickActionTile(
+                          sheetContext,
+                          icon: Icons.badge_outlined,
+                          title: 'Staff contacts',
+                          subtitle: 'Manage contact records',
+                          route: AppRoutes.employees,
+                        ),
+                        _buildQuickActionTile(
+                          sheetContext,
+                          icon: Icons.bar_chart_outlined,
+                          title: 'Reports',
+                          subtitle: 'Event and reservation counts',
+                          route: AppRoutes.reports,
+                        ),
+                        _buildQuickActionTile(
+                          sheetContext,
+                          icon: Icons.book_online_outlined,
+                          title: 'Bookings',
+                          subtitle: 'Review reservations',
+                          route: AppRoutes.bookings,
+                        ),
+                        _buildQuickActionTile(
+                          sheetContext,
+                          icon: Icons.event_available_outlined,
+                          title: 'Participants',
+                          subtitle: 'View and check in attendees',
+                          route: AppRoutes.attendees,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -866,14 +952,9 @@ class DashboardScreen extends StatelessWidget {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(dialogContext);
-
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  AppRoutes.login,
-                  (route) => false,
-                );
+                await _signOut();
               },
               child: const Text('Logout'),
             ),
@@ -881,5 +962,25 @@ class DashboardScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await AuthRepository().signOut();
+      ActiveOrganization.clear();
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.login,
+          (route) => false,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    }
   }
 }

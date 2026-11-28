@@ -4,6 +4,10 @@ import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/theme_x.dart';
+import '../../services/active_organization.dart';
+import '../../services/app_error.dart';
+import '../../services/auth_repository.dart';
+import '../../services/password_policy.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -15,7 +19,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   String selectedLanguage = 'English';
 
-  // Profile values edited in this session. Not persisted anywhere.
   Map<String, String> _sessionProfile = const {};
 
   @override
@@ -99,6 +102,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             const SizedBox(height: 8),
 
+            if (ActiveOrganization.isOwner) ...[
+              _buildSectionTitle('Organization'),
+              _buildSettingsCard(
+                children: [
+                  _buildSettingsTile(
+                    icon: Icons.business_outlined,
+                    title: 'Organization settings',
+                    subtitle: 'Update your organization name',
+                    onTap: () => Navigator.pushNamed(
+                      context,
+                      AppRoutes.organizationSettings,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+
             _buildSectionTitle('Preferences'),
 
             _buildSettingsCard(
@@ -106,7 +127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildSettingsTile(
                   icon: Icons.notifications_none,
                   title: 'Notifications',
-                  subtitle: 'Manage notification preferences',
+                  subtitle: 'Server notifications are not configured',
                   onTap: () {
                     Navigator.pushNamed(context, AppRoutes.notifications);
                   },
@@ -114,8 +135,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildDivider(),
                 _buildSettingsTile(
                   icon: Icons.language,
-                  title: 'Languages',
-                  subtitle: 'Choose preferred language',
+                  title: 'Language',
+                  subtitle: 'English is currently available',
                   trailing: Text(
                     selectedLanguage,
                     style: TextStyle(
@@ -186,7 +207,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
- 
   Widget _buildProfileCard() {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -220,7 +240,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _sessionProfile['name'] ?? 'Hilda Faith',
+                    _sessionProfile['name'] ??
+                        AuthRepository().currentUser?.userMetadata?['display_name']?.toString() ??
+                        'User',
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -228,7 +250,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Owner',
+                    ActiveOrganization.membership?.role.databaseValue ?? 'Member',
                     style: TextStyle(
                       color: context.accent,
                       fontSize: 11,
@@ -237,7 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _sessionProfile['email'] ?? 'hilda@rxevents.com',
+                    _sessionProfile['email'] ?? AuthRepository().currentUser?.email ?? '',
                     style: TextStyle(fontSize: 10, color: context.textMuted),
                   ),
                 ],
@@ -251,8 +273,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
- 
-
   Widget _buildSectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, top: 4, bottom: 5),
@@ -262,8 +282,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
-
-
 
   Widget _buildSettingsCard({required List<Widget> children}) {
     return Container(
@@ -275,8 +293,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(children: children),
     );
   }
-
-
 
   Widget _buildSettingsTile({
     required IconData icon,
@@ -304,8 +320,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             const SizedBox(width: 9),
 
-
-              Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -339,7 +354,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
- 
   Widget _buildDivider() {
     return Divider(
       height: 1,
@@ -350,7 +364,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
- 
   Widget _buildLogoutButton() {
     return SizedBox(
       width: double.infinity,
@@ -380,7 +393,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
-
 
   Widget _buildBottomNavigationBar() {
     return BottomNavigationBar(
@@ -431,55 +443,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  
-
   void _showLanguageDialog() {
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Choose Language'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildChoiceTile(
-                title: 'English',
-                selected: selectedLanguage == 'English',
-                onTap: () {
-                  setState(() {
-                    selectedLanguage = 'English';
-                  });
-
-                  Navigator.pop(dialogContext);
-                },
-              ),
-              _buildChoiceTile(
-                title: 'French',
-                selected: selectedLanguage == 'French',
-                onTap: () {
-                  setState(() {
-                    selectedLanguage = 'French';
-                  });
-
-                  Navigator.pop(dialogContext);
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'French language support will be added later.',
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Language'),
+        content: const Text('Only English is available in this build.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+        ],
+      ),
     );
   }
-
- 
 
   Widget _buildChoiceTile({
     required String title,
@@ -538,13 +513,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-
-
   void _showChangePasswordDialog() {
     final currentPasswordController = TextEditingController();
     final newPasswordController = TextEditingController();
     final confirmPasswordController = TextEditingController();
-
 
     showDialog(
       context: context,
@@ -592,10 +564,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                final current = currentPasswordController.text.trim();
-                final next = newPasswordController.text.trim();
-                final confirm = confirmPasswordController.text.trim();
+              onPressed: () async {
+                final current = currentPasswordController.text;
+                final next = newPasswordController.text;
+                final confirm = confirmPasswordController.text;
 
                 if (current.isEmpty || next.isEmpty || confirm.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -606,12 +578,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   return;
                 }
 
-                if (next.length < 6) {
+                if (!PasswordPolicy.isValid(next)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text(
-                        'New password must be at least 6 characters.',
-                      ),
+                      content: Text(PasswordPolicy.errorMessage),
                     ),
                   );
                   return;
@@ -624,16 +594,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   return;
                 }
 
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Password validated for this demo session only. '
-                      'It is not stored anywhere yet.',
-                    ),
-                  ),
-                );
+                try {
+                  await AuthRepository().changePassword(
+                    currentPassword: current,
+                    newPassword: next,
+                  );
+                  if (!mounted || !dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Password updated.')),
+                  );
+                } catch (error) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(userFacingError(error))),
+                    );
+                  }
+                }
               },
               child: const Text('Update'),
             ),
@@ -647,12 +624,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  
   static const List<Map<String, String>> _termsSections = [
     {
       'heading': 'Use of the platform',
       'body':
-          'Rx Events may be used to create, manage and promote demo events. '
+          'Rx Events helps organizers maintain event and organization records. '
           'Keep the information you enter accurate and use the app only for '
           'lawful purposes.',
     },
@@ -660,33 +636,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'heading': 'Event management responsibilities',
       'body':
           'Organizers are responsible for their event details, schedules, '
-          'venue rules and attendee communication. Event content shown in '
-          'this build is local demo data.',
+          'venue rules and attendee communication. Event records are stored '
+          'in the configured Supabase project.',
     },
     {
       'heading': 'Booking information',
       'body':
-          'Bookings recorded in the app confirm a place at an event only '
-          'within this demo. Capacity, dates and status are shown as entered '
-          'by the organizer.',
+          'Reservation records and their status are maintained by the '
+          'organizer. Availability depends on the event capacity and the '
+          'configured reservation workflow.',
     },
     {
       'heading': 'Payments',
       'body':
-          'Payment entries are illustrative demo records. No real money is '
-          'charged and no payment provider is connected in this build.',
+          'Online payment processing is not part of this MVP. Rx Events does '
+          'not collect or record payment transactions.',
     },
     {
       'heading': 'Account security',
       'body':
           'Keep your login details private. You are responsible for activity '
-          'performed through your account in this demo session.',
+          'performed through your account. Access to organization records is '
+          'controlled by authenticated membership and database policies.',
     },
     {
       'heading': 'Updates to these terms',
       'body':
-          'These demo terms may be updated as the app changes. The latest '
-          'version is always the one shown here in Settings.',
+          'This product information may change as the application develops. '
+          'It is not a substitute for formal legal terms.',
     },
   ];
 
@@ -719,7 +696,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 12),
                   ],
                   Text(
-                    'Demo content - not legal advice.',
+                    'Product information only. Not formal legal terms.',
                     style: TextStyle(
                       fontSize: 11,
                       fontStyle: FontStyle.italic,
@@ -743,7 +720,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-
   void _showAboutDialog() {
     showAboutDialog(
       context: context,
@@ -760,99 +736,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-
-  bool _twoFactorEnabled = false;
-  bool _hideEmailFromAttendees = true;
-  bool _bookingActivityAlerts = true;
-
   void _showPrivacyDialog() {
     showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              title: const Text('Privacy & Security'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Two-factor sign-in',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    subtitle: const Text(
-                      'Ask for a code when signing in (demo)',
-                      style: TextStyle(fontSize: 10),
-                    ),
-                    value: _twoFactorEnabled,
-                    onChanged: (value) {
-                      setDialogState(() {
-                        _twoFactorEnabled = value;
-                      });
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Hide email from attendees',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    value: _hideEmailFromAttendees,
-                    onChanged: (value) {
-                      setDialogState(() {
-                        _hideEmailFromAttendees = value;
-                      });
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Booking activity alerts',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    value: _bookingActivityAlerts,
-                    onChanged: (value) {
-                      setDialogState(() {
-                        _bookingActivityAlerts = value;
-                      });
-                    },
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(dialogContext);
-                  },
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(dialogContext);
-
-                    setState(() {});
-
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Privacy preferences updated for this session only.',
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Text('Save'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Privacy & Security'),
+        content: const Text(
+          'Two-factor authentication, attendee privacy preferences, and notification preferences are not configured in this MVP. Supabase row-level security still controls access to organization data.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+        ],
+      ),
     );
   }
-
-
 
   void _showHelpDialog() {
     showDialog<void>(
@@ -870,23 +767,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               SizedBox(height: 6),
               Text(
-                '• Create an event from the + Create button in the '
-                'bottom bar.\n'
-                '• Open an event card to view, edit or share it.\n'
-                '• Use Reports to review revenue and top events.',
+                '• Create an event from the + Create button.\n'
+                '• Open an event card to review, edit, or cancel it.\n'
+                '• Reports show event and reservation counts. Payment, push notification, and data export services are not enabled.',
                 style: TextStyle(fontSize: 12, height: 1.5),
               ),
               SizedBox(height: 12),
-              Text(
-                'Contact',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'support@rxevents.com\n+91 98765 43210\n'
-                'Monday to Saturday, 9:00 - 18:00',
-                style: TextStyle(fontSize: 12, height: 1.5),
-              ),
+              Text('Support contact has not been configured.', style: TextStyle(fontSize: 12, color: Colors.grey)),
             ],
           ),
           actions: [
@@ -896,26 +783,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
               child: const Text('Close'),
             ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Your message was recorded locally for this demo.',
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Write to us'),
-            ),
           ],
         );
       },
     );
   }
-
 
   void _showLogoutDialog() {
     showDialog(
@@ -934,12 +806,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  AppRoutes.login,
-                  (route) => false,
-                );
+                _signOut();
               },
               child: const Text('Logout'),
             ),
@@ -947,5 +814,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       },
     );
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await AuthRepository().signOut();
+      ActiveOrganization.clear();
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.login,
+          (route) => false,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userFacingError(error))),
+        );
+      }
+    }
   }
 }

@@ -1,8 +1,3 @@
-/// Single local/demo source of truth for the seeded events.
-///
-/// Dashboard, Events, Reports and Event Details all read from this list so
-/// the same event always shows the same title, image and description.
-/// Everything here is demo data - nothing is fetched from a backend.
 class DemoEvents {
   DemoEvents._();
 
@@ -86,10 +81,6 @@ class DemoEvents {
     },
   ];
 
-  /// Returns the seeded event matching [title].
-  ///
-  /// Falls back to the first seeded event so navigation never receives an
-  /// empty map.
   static Map<String, String> byTitle(String title) {
     for (final event in all) {
       if (event['title'] == title) {

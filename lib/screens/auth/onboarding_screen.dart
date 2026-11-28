@@ -47,9 +47,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // ==================================================
-            // PAGE VIEW
-            // ==================================================
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
@@ -69,9 +66,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
-            // ==================================================
-            // PAGE INDICATORS
-            // ==================================================
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(pages.length, (index) {
@@ -94,9 +88,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
             const SizedBox(height: 32),
 
-            // ==================================================
-            // GET STARTED / NEXT BUTTON
-            // ==================================================
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
               child: SizedBox(
@@ -131,10 +122,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // ============================================================
-  // ONBOARDING PAGE
-  // ============================================================
-
   Widget _buildOnboardingPage({
     required String title,
     required String description,
@@ -148,9 +135,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             children: [
               const SizedBox(height: 55),
 
-              // ------------------------------------------------
-              // TITLE
-              // ------------------------------------------------
               Text(
                 title,
                 textAlign: TextAlign.center,
@@ -164,9 +148,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
               const SizedBox(height: 12),
 
-              // ------------------------------------------------
-              // DESCRIPTION
-              // ------------------------------------------------
               Text(
                 description,
                 textAlign: TextAlign.center,
@@ -179,9 +160,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
               const SizedBox(height: 18),
 
-              // ------------------------------------------------
-              // ILLUSTRATION AREA
-              // ------------------------------------------------
               Expanded(child: _buildIllustrationArea(pageIndex)),
             ],
           ),
@@ -190,17 +168,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // ============================================================
-  // ILLUSTRATION AREA
-  // ============================================================
-
   Widget _buildIllustrationArea(int pageIndex) {
     return Stack(
       alignment: Alignment.center,
       children: [
-        // ------------------------------------------------------
-        // DECORATIVE CIRCLES
-        // ------------------------------------------------------
         Positioned(top: 10, left: -18, child: _buildCircle(45)),
 
         Positioned(top: 12, right: 28, child: _buildCircle(48)),
@@ -209,9 +180,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
         Positioned(bottom: 38, right: 10, child: _buildCircle(62)),
 
-        // ------------------------------------------------------
-        // TEMPORARY ILLUSTRATION
-        // ------------------------------------------------------
         Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -234,10 +202,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // ============================================================
-  // DECORATIVE CIRCLE
-  // ============================================================
-
   Widget _buildCircle(double size) {
     return Container(
       width: size,
@@ -248,10 +212,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     );
   }
-
-  // ============================================================
-  // TEMPORARY ICON
-  // ============================================================
 
   IconData _getIllustrationIcon(int pageIndex) {
     switch (pageIndex) {
@@ -268,10 +228,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return Icons.event_outlined;
     }
   }
-
-  // ============================================================
-  // BUTTON ACTION
-  // ============================================================
 
   void _handleButtonPress() {
     if (currentPage == pages.length - 1) {
