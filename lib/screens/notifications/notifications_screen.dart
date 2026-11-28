@@ -34,7 +34,7 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  static const List<String> categories = [
+  static const categories = [
     'All',
     'Unread',
     'Events',
@@ -46,8 +46,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   String selectedCategory = 'All';
   String searchQuery = '';
-
-  final TextEditingController _searchController = TextEditingController();
+  final _searchController = TextEditingController();
 
   final List<NotificationItem> notifications = [
     NotificationItem(
@@ -57,124 +56,85 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       category: 'Bookings',
       isRead: false,
       isImportant: false,
-      icon: Icons.book_online_outlined,
+      icon: Icons.confirmation_number_outlined,
       route: AppRoutes.bookings,
     ),
     NotificationItem(
       title: 'Payment received',
-      message:
-          '₹2,000 received from John Smith for TXN-2026-00125 '
-          '(Tech Conference 2026).',
+      message: '₹2,000 received from John Smith for TXN-2026-00125.',
       time: '1 hour ago',
       category: 'Payments',
       isRead: false,
       isImportant: false,
-      icon: Icons.payments_outlined,
+      icon: Icons.account_balance_wallet_outlined,
       route: AppRoutes.payments,
     ),
     NotificationItem(
-      title: 'Event starts in 2 days',
-      message:
-          'Tech Conference 2026 on 28 September 2026 in Ahmedabad. '
-          'Review the final arrangements.',
+      title: 'Event coming up',
+      message: 'Tech Conference 2026 is coming soon. Review arrangements.',
       time: '3 hours ago',
       category: 'Events',
       isRead: false,
       isImportant: true,
-      icon: Icons.event_available_outlined,
+      icon: Icons.event_outlined,
       route: AppRoutes.events,
     ),
     NotificationItem(
       title: 'New attendee registration',
-      message:
-          'Kelly Jodine registered for Annual Tech Expo 2026 and is '
-          'awaiting check-in.',
+      message: 'Kelly Jodine registered for Annual Tech Expo 2026.',
       time: '5 hours ago',
       category: 'Attendees',
       isRead: false,
       isImportant: false,
-      icon: Icons.person_add_alt_outlined,
+      icon: Icons.person_add_alt_1_outlined,
       route: AppRoutes.attendees,
     ),
     NotificationItem(
-      title: 'Payment still pending',
-      message: 'BK - 1026 (Wedding Expo) has an unpaid balance of ₹3,500.',
+      title: 'Payment pending',
+      message: 'BK-1026 has an unpaid balance of ₹3,500.',
       time: '8 hours ago',
       category: 'Payments',
       isRead: false,
       isImportant: true,
-      icon: Icons.schedule_outlined,
+      icon: Icons.pending_actions_outlined,
       route: AppRoutes.payments,
     ),
     NotificationItem(
-      title: 'Employee assigned',
-      message:
-          'Anita Sharma was assigned to the registration desk for '
-          'Music Festival.',
+      title: 'Team member assigned',
+      message: 'Anita Sharma was assigned to the registration desk.',
       time: 'Yesterday',
       category: 'Team',
       isRead: true,
       isImportant: false,
-      icon: Icons.badge_outlined,
+      icon: Icons.groups_outlined,
       route: AppRoutes.employees,
     ),
     NotificationItem(
       title: 'Event status updated',
-      message:
-          'Music Festival on 5 October 2026 is still a Draft. '
-          'Publish it to open registrations.',
+      message: 'Music Festival is still a draft. Publish it to open registrations.',
       time: '2 days ago',
       category: 'Events',
       isRead: true,
       isImportant: false,
-      icon: Icons.event_note_outlined,
+      icon: Icons.edit_calendar_outlined,
       route: AppRoutes.events,
-    ),
-    NotificationItem(
-      title: 'Booking cancelled',
-      message:
-          'BK - 1027 (Michael Brown) was cancelled. 4 seats released '
-          'for Summer Music Festival.',
-      time: '3 days ago',
-      category: 'Bookings',
-      isRead: true,
-      isImportant: false,
-      icon: Icons.cancel_schedule_send_outlined,
-      route: AppRoutes.bookings,
-    ),
-    NotificationItem(
-      title: 'Attendees checked in',
-      message:
-          'Hilda Faith and Biira Anitah were checked in for '
-          'Annual Tech Expo 2026.',
-      time: '4 days ago',
-      category: 'Attendees',
-      isRead: true,
-      isImportant: false,
-      icon: Icons.how_to_reg_outlined,
-      route: AppRoutes.attendees,
     ),
   ];
 
-  int get unreadCount => notifications.where((item) => !item.isRead).length;
+  int get unreadCount => notifications.where((n) => !n.isRead).length;
+  int get importantCount => notifications.where((n) => n.isImportant).length;
 
-  int get importantCount =>
-      notifications.where((item) => item.isImportant).length;
-
-  List<NotificationItem> get filteredNotifications {
+  List<NotificationItem> get visibleNotifications {
     final query = searchQuery.trim().toLowerCase();
-
-    return notifications.where((notification) {
-      final matchesCategory = selectedCategory == 'All' ||
-          (selectedCategory == 'Unread' && !notification.isRead) ||
-          notification.category == selectedCategory;
-
-      final matchesSearch = query.isEmpty ||
-          notification.title.toLowerCase().contains(query) ||
-          notification.message.toLowerCase().contains(query) ||
-          notification.category.toLowerCase().contains(query);
-
-      return matchesCategory && matchesSearch;
+    return notifications.where((n) {
+      final categoryMatch = selectedCategory == 'All' ||
+          (selectedCategory == 'Unread' && !n.isRead) ||
+          n.category == selectedCategory;
+      final searchMatch = query.isEmpty ||
+          n.title.toLowerCase().contains(query) ||
+          n.message.toLowerCase().contains(query) ||
+          n.category.toLowerCase().contains(query);
+      return categoryMatch && searchMatch;
     }).toList();
   }
 
@@ -184,274 +144,200 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.dispose();
   }
 
-  void _openNotification(NotificationItem notification) {
-    if (!notification.isRead) {
-      setState(() {
-        notification.isRead = true;
-      });
-    }
-
-    final route = notification.route;
-    if (route != null) {
-      Navigator.pushNamed(context, route);
-    }
-  }
-
-  void _markAllAsRead() {
-    if (unreadCount == 0) return;
-
+  void _markAllRead() {
     setState(() {
-      for (final notification in notifications) {
-        notification.isRead = true;
+      for (final item in notifications) {
+        item.isRead = true;
       }
     });
-
-    _showMessage('All notifications marked as read.');
+    _toast('Everything is marked as read.');
   }
 
-  void _toggleImportant(NotificationItem notification) {
-    setState(() {
-      notification.isImportant = !notification.isImportant;
-    });
+  void _openNotification(NotificationItem item) {
+    setState(() => item.isRead = true);
+    if (item.route != null) Navigator.pushNamed(context, item.route!);
   }
 
-  void _deleteNotification(NotificationItem notification) {
-    setState(() {
-      notifications.remove(notification);
-    });
-
-    _showMessage('Notification removed.');
-  }
-
-  void _showMessage(String message) {
+  void _toast(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ));
   }
 
-  Future<void> _openFilter() async {
+  Future<void> _showCategoryPicker() async {
     final result = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: context.card,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: context.outlineStrong,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Filter notifications',
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Filter by category',
                   style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
                     color: context.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Choose which notifications you want to see.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: context.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...categories.map(
-                  (category) {
-                    final isSelected = selectedCategory == category;
-
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        _categoryIcon(category),
-                        color: isSelected
-                            ? context.accent
-                            : context.textMuted,
-                      ),
-                      title: Text(
-                        category,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.normal,
-                          color: context.textPrimary,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? Icon(
-                              Icons.check_circle,
-                              color: context.accent,
-                            )
-                          : null,
-                      onTap: () => Navigator.pop(sheetContext, category),
-                    );
-                  },
-                ),
-              ],
-            ),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  )),
+              const SizedBox(height: 12),
+              ...categories.map((category) => ListTile(
+                    title: Text(category),
+                    leading: Icon(_categoryIcon(category),
+                        color: context.accent),
+                    trailing: selectedCategory == category
+                        ? Icon(Icons.check_circle, color: context.accent)
+                        : null,
+                    onTap: () => Navigator.pop(sheetContext, category),
+                  )),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
 
-    if (!mounted || result == null) return;
+    if (result != null && mounted) {
+      setState(() => selectedCategory = result);
+    }
+  }
 
-    setState(() {
-      selectedCategory = result;
-    });
+  IconData _categoryIcon(String category) {
+    switch (category) {
+      case 'Unread':
+        return Icons.mark_email_unread_outlined;
+      case 'Events':
+        return Icons.event_outlined;
+      case 'Bookings':
+        return Icons.confirmation_number_outlined;
+      case 'Payments':
+        return Icons.payments_outlined;
+      case 'Attendees':
+        return Icons.people_outline;
+      case 'Team':
+        return Icons.groups_outlined;
+      default:
+        return Icons.notifications_none_rounded;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final displayedNotifications = filteredNotifications;
+    final items = visibleNotifications;
 
     return Scaffold(
       backgroundColor: context.bg,
       appBar: AppBar(
-        backgroundColor: context.appBarSurface,
+        backgroundColor: context.bg,
         foregroundColor: context.textPrimary,
         elevation: 0,
-        title: Text(
-          'Notifications',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: context.textPrimary,
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Notifications',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21)),
+            Text('Your latest activity and updates',
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.normal,
+                    color: context.textMuted)),
+          ],
         ),
         actions: [
           IconButton(
             tooltip: 'Mark all as read',
-            onPressed: unreadCount == 0 ? null : _markAllAsRead,
+            onPressed: unreadCount == 0 ? null : _markAllRead,
             icon: const Icon(Icons.done_all_rounded),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: [
-          Container(
-            color: context.tintSurface,
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
             child: Column(
               children: [
                 Row(
                   children: [
                     Expanded(
-                      child: _buildStatCard(
-                        icon: Icons.notifications_none_rounded,
+                      child: _summaryTile(
+                        icon: Icons.notifications_active_outlined,
+                        label: 'Total',
                         value: notifications.length.toString(),
-                        title: 'All',
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _buildStatCard(
+                      child: _summaryTile(
                         icon: Icons.mark_email_unread_outlined,
+                        label: 'Unread',
                         value: unreadCount.toString(),
-                        title: 'Unread',
+                        accent: true,
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _buildStatCard(
+                      child: _summaryTile(
                         icon: Icons.star_outline_rounded,
+                        label: 'Priority',
                         value: importantCount.toString(),
-                        title: 'Important',
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
                       child: Container(
-                        height: 46,
+                        height: 48,
                         decoration: BoxDecoration(
                           color: context.card,
-                          borderRadius: BorderRadius.circular(13),
+                          borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: context.outline),
                         ),
                         child: TextField(
                           controller: _searchController,
-                          onChanged: (value) {
-                            setState(() {
-                              searchQuery = value;
-                            });
-                          },
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: context.textPrimary,
-                          ),
+                          onChanged: (value) => setState(() => searchQuery = value),
+                          style: TextStyle(color: context.textPrimary, fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: 'Search notifications',
-                            hintStyle: TextStyle(
-                              fontSize: 12,
-                              color: context.textFaint,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 20,
-                              color: context.textMuted,
-                            ),
+                            hintText: 'Search activity...',
+                            hintStyle: TextStyle(color: context.textFaint),
+                            prefixIcon: Icon(Icons.search, color: context.textMuted),
                             suffixIcon: searchQuery.isEmpty
                                 ? null
                                 : IconButton(
-                                    tooltip: 'Clear search',
                                     onPressed: () {
                                       _searchController.clear();
-                                      setState(() {
-                                        searchQuery = '';
-                                      });
+                                      setState(() => searchQuery = '');
                                     },
                                     icon: const Icon(Icons.close, size: 18),
                                   ),
                             border: InputBorder.none,
-                            contentPadding:
-                                const EdgeInsets.symmetric(vertical: 13),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 14),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 9),
-                    SizedBox(
-                      height: 46,
-                      child: OutlinedButton.icon(
-                        onPressed: _openFilter,
-                        icon: const Icon(Icons.tune_rounded, size: 17),
-                        label: const Text('Filter'),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: context.card,
-                          foregroundColor: context.textPrimary,
-                          side: BorderSide(color: context.outlineStrong),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                        ),
+                    const SizedBox(width: 10),
+                    Container(
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: context.card,
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(color: context.outline),
+                      ),
+                      child: IconButton(
+                        tooltip: 'Choose category',
+                        onPressed: _showCategoryPicker,
+                        icon: Icon(Icons.tune_rounded, color: context.accent),
                       ),
                     ),
                   ],
@@ -460,24 +346,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: categories.map(_buildCategoryChip).toList(),
+                    children: categories.map((category) {
+                      final selected = selectedCategory == category;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(category),
+                          selected: selected,
+                          onSelected: (_) =>
+                              setState(() => selectedCategory = category),
+                          showCheckmark: false,
+                          labelStyle: TextStyle(
+                            color: selected ? Colors.white : context.textPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          selectedColor: AppColors.primary,
+                          backgroundColor: context.card,
+                          side: BorderSide(
+                              color: selected
+                                  ? AppColors.primary
+                                  : context.outline),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20)),
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
               ],
             ),
           ),
           Expanded(
-            child: displayedNotifications.isEmpty
-                ? _buildEmptyState()
+            child: items.isEmpty
+                ? _emptyState()
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-                    itemCount: displayedNotifications.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      return _buildNotificationCard(
-                        displayedNotifications[index],
-                      );
-                    },
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 11),
+                    itemBuilder: (_, index) => _notificationCard(items[index]),
                   ),
           ),
         ],
@@ -505,288 +412,201 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         },
         items: [
           const BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home_rounded),
-            label: 'Dashboard',
-          ),
+              icon: Icon(Icons.home_outlined), label: 'Home'),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.event_outlined),
-            activeIcon: Icon(Icons.event_rounded),
-            label: 'Events',
-          ),
+              icon: Icon(Icons.event_outlined), label: 'Events'),
           BottomNavigationBarItem(
-            icon: Icon(
-              Icons.add_circle_rounded,
-              size: 38,
-              color: context.accent,
-            ),
-            label: 'Create',
-          ),
+              icon: Icon(Icons.add_circle_rounded,
+                  size: 36, color: context.accent),
+              label: 'Create'),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline_rounded),
-            activeIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
-          ),
+              icon: Icon(Icons.person_outline), label: 'Profile'),
         ],
       ),
     );
   }
 
-  Widget _buildStatCard({
+  Widget _summaryTile({
     required IconData icon,
+    required String label,
     required String value,
-    required String title,
+    bool accent = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 5),
       decoration: BoxDecoration(
         color: context.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.outline),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(
+            color: accent ? AppColors.primary.withValues(alpha: .35) : context.outline),
       ),
       child: Column(
         children: [
-          Icon(icon, color: context.accent, size: 21),
+          Icon(icon, size: 20, color: context.accent),
           const SizedBox(height: 7),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: context.textPrimary,
-            ),
-          ),
+          Text(value,
+              style: TextStyle(
+                  color: context.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: context.textMuted,
-            ),
-          ),
+          Text(label,
+              style: TextStyle(color: context.textMuted, fontSize: 10)),
         ],
       ),
     );
   }
 
-  static IconData _categoryIcon(String category) {
-    switch (category) {
-      case 'All':
-        return Icons.notifications_outlined;
-      case 'Unread':
-        return Icons.mark_email_unread_outlined;
-      case 'Events':
-        return Icons.event_outlined;
-      case 'Bookings':
-        return Icons.book_online_outlined;
-      case 'Payments':
-        return Icons.payments_outlined;
-      case 'Attendees':
-        return Icons.people_outline;
-      case 'Team':
-        return Icons.badge_outlined;
-      default:
-        return Icons.notifications_none;
-    }
-  }
-
-  Widget _buildCategoryChip(String category) {
-    final isSelected = selectedCategory == category;
-
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(category),
-        selected: isSelected,
-        onSelected: (_) {
-          setState(() {
-            selectedCategory = category;
-          });
-        },
-        showCheckmark: false,
-        labelStyle: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: isSelected ? Colors.white : context.textPrimary,
-        ),
-        backgroundColor: context.card,
-        selectedColor: AppColors.primary,
-        side: BorderSide(
-          color: isSelected ? AppColors.primary : context.outline,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-    );
-  }
-
-  Widget _buildNotificationCard(NotificationItem notification) {
+  Widget _notificationCard(NotificationItem item) {
     return Dismissible(
-      key: ObjectKey(notification),
+      key: ObjectKey(item),
       direction: DismissDirection.endToStart,
+      onDismissed: (_) {
+        setState(() => notifications.remove(item));
+        _toast('Notification deleted.');
+      },
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
         decoration: BoxDecoration(
           color: Colors.red.shade400,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(18),
         ),
-        child: const Icon(
-          Icons.delete_outline_rounded,
-          color: Colors.white,
-          size: 23,
-        ),
+        child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
-      onDismissed: (_) => _deleteNotification(notification),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _openNotification(notification),
-          borderRadius: BorderRadius.circular(15),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: notification.isRead ? context.card : context.tintSurface,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: notification.isRead
-                    ? context.outline
-                    : AppColors.primary.withValues(alpha: 0.3),
-              ),
+      child: InkWell(
+        onTap: () => _openNotification(item),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: item.isRead ? context.card : context.tintSurface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: item.isRead
+                  ? context.outline
+                  : AppColors.primary.withValues(alpha: .32),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: 4,
-                  decoration: BoxDecoration(
-                    color: notification.isImportant
-                        ? Colors.orange
-                        : AppColors.primary,
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(15),
-                    ),
-                  ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 45,
+                height: 45,
+                decoration: BoxDecoration(
+                  color: context.cardAlt,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                const SizedBox(width: 11),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: context.cardAlt,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      notification.icon,
-                      size: 21,
-                      color: context.accent,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                child: Icon(item.icon, color: context.accent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                notification.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: notification.isRead
-                                      ? FontWeight.w600
-                                      : FontWeight.bold,
-                                  color: context.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            if (!notification.isRead)
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.primary,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            const SizedBox(width: 5),
-                            Text(
-                              notification.time,
+                        Expanded(
+                          child: Text(item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 9,
-                                color: context.textFaint,
-                              ),
-                            ),
-                          ],
+                                color: context.textPrimary,
+                                fontSize: 13,
+                                fontWeight: item.isRead
+                                    ? FontWeight.w600
+                                    : FontWeight.w800,
+                              )),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          notification.message,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.4,
-                            color: context.textMuted,
+                        if (!item.isRead) ...[
+                          const SizedBox(width: 7),
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          notification.category,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: context.accent,
-                          ),
-                        ),
+                        ],
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    Text(item.message,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: context.textMuted,
+                            fontSize: 11,
+                            height: 1.45)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: context.cardAlt,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(item.category,
+                              style: TextStyle(
+                                  color: context.accent,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(item.time,
+                            style: TextStyle(
+                                color: context.textFaint, fontSize: 9)),
+                        const Spacer(),
+                        if (item.isImportant)
+                          const Icon(Icons.star_rounded,
+                              color: Colors.orange, size: 17),
+                      ],
+                    ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: notification.isImportant
-                      ? 'Remove from important'
-                      : 'Mark as important',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _toggleImportant(notification),
-                  icon: Icon(
-                    notification.isImportant
-                        ? Icons.star_rounded
-                        : Icons.star_border_rounded,
-                    color: notification.isImportant
-                        ? Colors.orange
-                        : context.textFaint,
-                    size: 20,
+              ),
+              PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.more_vert, color: context.textMuted, size: 20),
+                onSelected: (action) {
+                  setState(() {
+                    if (action == 'important') {
+                      item.isImportant = !item.isImportant;
+                    } else if (action == 'read') {
+                      item.isRead = true;
+                    } else if (action == 'delete') {
+                      notifications.remove(item);
+                    }
+                  });
+                  if (action == 'delete') _toast('Notification deleted.');
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'important',
+                    child: Text(item.isImportant
+                        ? 'Remove priority'
+                        : 'Mark as priority'),
                   ),
-                ),
-                const SizedBox(width: 3),
-              ],
-            ),
+                  const PopupMenuItem(
+                      value: 'read', child: Text('Mark as read')),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildEmptyState() {
-    final hasActiveFilter =
-        selectedCategory != 'All' || searchQuery.trim().isNotEmpty;
-
+  Widget _emptyState() {
+    final filtered = selectedCategory != 'All' || searchQuery.isNotEmpty;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(30),
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -794,40 +614,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               width: 82,
               height: 82,
               decoration: BoxDecoration(
-                color: context.tintSurface,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.notifications_none_rounded,
-                size: 40,
-                color: context.accent,
-              ),
+                  color: context.tintSurface, shape: BoxShape.circle),
+              child: Icon(Icons.notifications_none_rounded,
+                  color: context.accent, size: 40),
             ),
-            const SizedBox(height: 18),
-            Text(
-              hasActiveFilter ? 'No matching notifications' : 'You’re all caught up',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: context.textPrimary,
-              ),
-            ),
+            const SizedBox(height: 17),
+            Text(filtered ? 'No results found' : 'You’re all caught up',
+                style: TextStyle(
+                    color: context.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold)),
             const SizedBox(height: 7),
             Text(
-              hasActiveFilter
-                  ? 'Try another search term or choose a different filter.'
-                  : 'New updates and activity will appear here.',
+              filtered
+                  ? 'Try changing your search or category.'
+                  : 'New activity will appear here.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: context.textFaint,
-              ),
+              style: TextStyle(color: context.textMuted, fontSize: 12),
             ),
-            if (hasActiveFilter) ...[
-              const SizedBox(height: 16),
-              TextButton.icon(
+            if (filtered)
+              TextButton(
                 onPressed: () {
                   _searchController.clear();
                   setState(() {
@@ -835,13 +641,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     selectedCategory = 'All';
                   });
                 },
-                icon: const Icon(Icons.refresh_rounded, size: 17),
-                label: const Text('Clear filters'),
-                style: TextButton.styleFrom(
-                  foregroundColor: context.accent,
-                ),
+                child: const Text('Clear filters'),
               ),
-            ],
           ],
         ),
       ),
