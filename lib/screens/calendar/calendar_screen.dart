@@ -75,77 +75,152 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   void initState() {
     super.initState();
-
     final today = DateTime.now();
-
     selectedDate = DateTime(today.year, today.month, today.day);
-
     displayedMonth = DateTime(today.year, today.month);
   }
 
   @override
   Widget build(BuildContext context) {
+    final monthEvents = events.where((event) {
+      final date = event['date'] as DateTime;
+      return date.year == displayedMonth.year &&
+          date.month == displayedMonth.month;
+    }).length;
+
     return Scaffold(
       backgroundColor: context.bg,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: context.bg,
+        foregroundColor: context.textPrimary,
         elevation: 0,
-        title: const Text(
-          'Calendar',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Calendar',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.today_outlined),
-            tooltip: 'Today',
-            onPressed: _goToToday,
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: IconButton(
+              tooltip: 'Jump to today',
+              onPressed: _goToToday,
+              style: IconButton.styleFrom(
+                backgroundColor: context.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: Icon(Icons.today_rounded, color: context.accent),
+            ),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildCalendarCard(),
-            const SizedBox(height: 20),
-            _buildSelectedDateHeader(),
-            const SizedBox(height: 12),
-            _buildEventsForSelectedDate(),
-          ],
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildOverview(monthEvents),
+              const SizedBox(height: 18),
+              _buildCalendarCard(),
+              const SizedBox(height: 24),
+              _buildSelectedDateHeader(),
+              const SizedBox(height: 14),
+              _buildEventsForSelectedDate(),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // CALENDAR CARD
-  // ---------------------------------------------------------------------------
+  Widget _buildOverview(int monthEvents) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [AppColors.primary, AppColors.primary.withValues(alpha: .78)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('YOUR SCHEDULE',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      letterSpacing: 1.4,
+                      fontWeight: FontWeight.w700,
+                    )),
+                const SizedBox(height: 8),
+                Text(_monthName(displayedMonth),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w800,
+                    )),
+                const SizedBox(height: 6),
+                Text('$monthEvents event${monthEvents == 1 ? '' : 's'} this month',
+                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ],
+            ),
+          ),
+          Container(
+            height: 58,
+            width: 58,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .16),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Icon(Icons.calendar_month_rounded,
+                color: Colors.white, size: 30),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildCalendarCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
       decoration: BoxDecoration(
         color: context.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: context.outline),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: .035),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Column(
         children: [
           _buildMonthHeader(),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           _buildWeekdayHeader(),
           const SizedBox(height: 8),
           _buildCalendar(),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _legendDot(AppColors.primary, 'Event'),
+              const SizedBox(width: 18),
+              _legendDot(context.textFaint, 'Today'),
+              const SizedBox(width: 18),
+              _legendDot(Colors.orange, 'Selected'),
+            ],
+          ),
         ],
       ),
     );
@@ -153,200 +228,186 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Widget _buildMonthHeader() {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        IconButton(
-          onPressed: _previousMonth,
-          icon: const Icon(Icons.chevron_left),
-          color: context.accent,
-        ),
-        Text(
-          _monthName(displayedMonth),
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: context.textPrimary,
+        _monthButton(Icons.chevron_left_rounded, _previousMonth),
+        Expanded(
+          child: Column(
+            children: [
+              Text(_monthName(displayedMonth),
+                  style: TextStyle(
+                    color: context.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  )),
+              const SizedBox(height: 3),
+              Text('Tap a date to view events',
+                  style: TextStyle(color: context.textFaint, fontSize: 11)),
+            ],
           ),
         ),
-        IconButton(
-          onPressed: _nextMonth,
-          icon: const Icon(Icons.chevron_right),
-          color: context.accent,
-        ),
+        _monthButton(Icons.chevron_right_rounded, _nextMonth),
       ],
+    );
+  }
+
+  Widget _monthButton(IconData icon, VoidCallback onPressed) {
+    return IconButton(
+      onPressed: onPressed,
+      icon: Icon(icon, color: context.accent),
+      style: IconButton.styleFrom(
+        backgroundColor: context.tintSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      ),
     );
   }
 
   Widget _buildWeekdayHeader() {
-    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-    return Table(
-      children: [
-        TableRow(
-          children: weekdays.map((day) {
-            return Center(
-              child: Text(
-                day,
+    const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    return Row(
+      children: weekdays.map((day) {
+        return Expanded(
+          child: Center(
+            child: Text(day,
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
                   color: context.textFaint,
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ],
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                )),
+          ),
+        );
+      }).toList(),
     );
   }
 
   Widget _buildCalendar() {
-    final firstDayOfMonth = DateTime(
-      displayedMonth.year,
-      displayedMonth.month,
-      1,
-    );
+    final firstDay = DateTime(displayedMonth.year, displayedMonth.month, 1);
+    final daysInMonth =
+        DateTime(displayedMonth.year, displayedMonth.month + 1, 0).day;
+    final leading = firstDay.weekday - 1;
+    final totalCells = ((leading + daysInMonth + 6) ~/ 7) * 7;
 
-    final daysInMonth = DateTime(
-      displayedMonth.year,
-      displayedMonth.month + 1,
-      0,
-    ).day;
-
-    // DateTime.weekday:
-    // Monday = 1 ... Sunday = 7
-    // Therefore the number of empty cells before day 1 is weekday - 1.
-    final leadingEmptyCells = firstDayOfMonth.weekday - 1;
-
-    final List<Widget> cells = [];
-
-    // Empty cells before the first day of the month.
-    for (int i = 0; i < leadingEmptyCells; i++) {
-      cells.add(const SizedBox(height: 46));
-    }
-
-    // Actual days.
-    for (int day = 1; day <= daysInMonth; day++) {
-      cells.add(_buildDayCell(day));
-    }
-
-    // Empty cells after the last day so that the final row
-    // always contains exactly 7 columns.
-    while (cells.length % 7 != 0) {
-      cells.add(const SizedBox(height: 46));
-    }
-
-    final List<TableRow> rows = [];
-
-    for (int i = 0; i < cells.length; i += 7) {
-      rows.add(TableRow(children: cells.sublist(i, i + 7)));
-    }
-
-    return Table(
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      children: rows,
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: totalCells,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 7,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 2,
+        childAspectRatio: .83,
+      ),
+      itemBuilder: (context, index) {
+        final day = index - leading + 1;
+        if (day < 1 || day > daysInMonth) return const SizedBox.shrink();
+        return _buildDayCell(day);
+      },
     );
   }
 
   Widget _buildDayCell(int day) {
     final date = DateTime(displayedMonth.year, displayedMonth.month, day);
+    final selected = _isSameDay(date, selectedDate);
+    final today = _isSameDay(date, DateTime.now());
+    final hasEvents = events.any((event) =>
+        _isSameDay(event['date'] as DateTime, date));
 
-    final isSelected = _isSameDay(date, selectedDate);
-    final isToday = _isSameDay(date, DateTime.now());
-
-    final hasEvents = events.any(
-      (event) => _isSameDay(event['date'] as DateTime, date),
-    );
-
-    return SizedBox(
-      height: 46,
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            selectedDate = date;
-          });
-        },
-        child: Center(
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? AppColors.primary
-                  : isToday
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => setState(() => selectedDate = date),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.primary
+              : today
                   ? context.tintSurface
                   : Colors.transparent,
-              shape: BoxShape.circle,
-              border: isToday && !isSelected
-                  ? Border.all(color: AppColors.primary, width: 1.5)
-                  : null,
+          borderRadius: BorderRadius.circular(14),
+          border: today && !selected
+              ? Border.all(color: AppColors.primary.withValues(alpha: .7))
+              : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text('$day',
+                style: TextStyle(
+                  color: selected ? Colors.white : context.textPrimary,
+                  fontSize: 13,
+                  fontWeight:
+                      selected || today ? FontWeight.w800 : FontWeight.w500,
+                )),
+            const SizedBox(height: 4),
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: hasEvents
+                    ? (selected ? Colors.white : AppColors.primary)
+                    : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Text(
-                  '$day',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isSelected || isToday
-                        ? FontWeight.bold
-                        : FontWeight.w500,
-                    color: isSelected ? Colors.white : context.textPrimary,
-                  ),
-                ),
-                if (hasEvents)
-                  Positioned(
-                    bottom: 3,
-                    child: Container(
-                      width: 4,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: isSelected ? context.card : AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SELECTED DATE
-  // ---------------------------------------------------------------------------
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(color: context.textFaint, fontSize: 11)),
+      ],
+    );
+  }
 
   Widget _buildSelectedDateHeader() {
+    final count = _eventsForDate(selectedDate).length;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Selected Date',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              _fullDate(selectedDate),
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: context.textPrimary,
-              ),
-            ),
-          ],
-        ),
-        Text(
-          '${_eventsForDate(selectedDate).length} event${_eventsForDate(selectedDate).length == 1 ? '' : 's'}',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: context.accent,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('EVENTS ON',
+                  style: TextStyle(
+                    color: context.textFaint,
+                    fontSize: 10,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w800,
+                  )),
+              const SizedBox(height: 5),
+              Text(_fullDate(selectedDate),
+                  style: TextStyle(
+                    color: context.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  )),
+            ],
           ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            color: context.tintSurface,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text('$count ${count == 1 ? 'event' : 'events'}',
+              style: TextStyle(
+                color: context.accent,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              )),
         ),
       ],
     );
@@ -354,154 +415,151 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Widget _buildEventsForSelectedDate() {
     final selectedEvents = _eventsForDate(selectedDate);
-
-    if (selectedEvents.isEmpty) {
-      return _buildEmptyState();
-    }
+    if (selectedEvents.isEmpty) return _buildEmptyState();
 
     return Column(
-      children: selectedEvents.map((event) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: _buildEventCard(event),
-        );
-      }).toList(),
+      children: selectedEvents
+          .map((event) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _buildEventCard(event),
+              ))
+          .toList(),
     );
   }
 
   Widget _buildEventCard(Map<String, dynamic> event) {
     final color = event['color'] as Color;
+    final attendees = event['attendees'] as int;
+    final capacity = event['capacity'] as int;
+    final fill = capacity == 0 ? 0.0 : (attendees / capacity).clamp(0.0, 1.0);
 
-    return GestureDetector(
+    return InkWell(
       onTap: () => _openEventDetails(event),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: context.card,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: context.outline),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
         ),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 5,
-              height: 75,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(10),
-              ),
+            Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(event['title'] as String,
+                          style: TextStyle(
+                            color: context.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          )),
+                      const SizedBox(height: 7),
+                      _eventMeta(Icons.access_time_rounded,
+                          event['time'] as String),
+                      const SizedBox(height: 4),
+                      _eventMeta(Icons.location_on_outlined,
+                          event['location'] as String),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_forward_ios_rounded,
+                    size: 14, color: context.textFaint),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    event['title'] as String,
+            const SizedBox(height: 15),
+            Row(
+              children: [
+                Text('$attendees attendees',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: context.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.access_time_outlined,
-                        size: 15,
                         color: context.textFaint,
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          event['time'] as String,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.textFaint,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.location_on_outlined,
-                        size: 15,
-                        color: context.textFaint,
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          event['location'] as String,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.textFaint,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600)),
+                const Spacer(),
+                Text('$capacity capacity',
+                    style: TextStyle(color: context.textFaint, fontSize: 11)),
+              ],
+            ),
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: LinearProgressIndicator(
+                value: fill,
+                minHeight: 5,
+                backgroundColor: context.tintSurface,
+                valueColor: AlwaysStoppedAnimation<Color>(color),
               ),
             ),
-            const SizedBox(width: 8),
-            const Icon(Icons.chevron_right, color: Colors.grey),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _eventMeta(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: context.textFaint),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.textFaint, fontSize: 11)),
+        ),
+      ],
     );
   }
 
   Widget _buildEmptyState() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 30),
       decoration: BoxDecoration(
         color: context.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: context.outline),
       ),
       child: Column(
         children: [
-          Icon(
-            Icons.event_available_outlined,
-            size: 45,
-            color: context.textFaint,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'No events scheduled',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: context.textPrimary,
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: context.tintSurface,
+              shape: BoxShape.circle,
             ),
+            child: Icon(Icons.event_available_rounded,
+                size: 27, color: context.accent),
           ),
+          const SizedBox(height: 12),
+          Text('Nothing planned yet',
+              style: TextStyle(
+                color: context.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              )),
           const SizedBox(height: 5),
-          Text(
-            'There are no events on this date.',
-            style: TextStyle(fontSize: 12, color: context.textFaint),
-          ),
+          Text('Your events for this day will appear here.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.textFaint, fontSize: 12)),
         ],
       ),
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // NAVIGATION / ACTIONS
-  // ---------------------------------------------------------------------------
 
   void _openEventDetails(Map<String, dynamic> event) {
     Navigator.pushNamed(context, AppRoutes.eventDetails, arguments: event);
@@ -509,10 +567,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _goToToday() {
     final today = DateTime.now();
-
     setState(() {
       selectedDate = DateTime(today.year, today.month, today.day);
-
       displayedMonth = DateTime(today.year, today.month);
     });
   }
@@ -529,62 +585,42 @@ class _CalendarScreenState extends State<CalendarScreen> {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // BOTTOM NAVIGATION
-  // ---------------------------------------------------------------------------
-
   Widget _buildBottomNavigationBar() {
     return BottomNavigationBar(
       currentIndex: 1,
       type: BottomNavigationBarType.fixed,
+      backgroundColor: context.card,
       selectedItemColor: AppColors.primary,
-      unselectedItemColor: Colors.grey,
+      unselectedItemColor: context.textFaint,
       onTap: (index) {
         if (index == 0) {
           Navigator.pushReplacementNamed(context, AppRoutes.dashboard);
-        }
-
-        if (index == 1) {
-          // Already on Calendar.
-          return;
-        }
-
-        if (index == 2) {
+        } else if (index == 2) {
           Navigator.pushReplacementNamed(context, AppRoutes.events);
-        }
-
-        if (index == 3) {
+        } else if (index == 3) {
           Navigator.pushReplacementNamed(context, AppRoutes.profile);
         }
       },
       items: const [
         BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard_outlined),
-          activeIcon: Icon(Icons.dashboard),
-          label: 'Dashboard',
-        ),
+            icon: Icon(Icons.dashboard_outlined),
+            activeIcon: Icon(Icons.dashboard_rounded),
+            label: 'Dashboard'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.calendar_month_outlined),
-          activeIcon: Icon(Icons.calendar_month),
-          label: 'Calendar',
-        ),
+            icon: Icon(Icons.calendar_month_outlined),
+            activeIcon: Icon(Icons.calendar_month_rounded),
+            label: 'Calendar'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.event_outlined),
-          activeIcon: Icon(Icons.event),
-          label: 'Events',
-        ),
+            icon: Icon(Icons.event_outlined),
+            activeIcon: Icon(Icons.event_rounded),
+            label: 'Events'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline),
-          activeIcon: Icon(Icons.person),
-          label: 'Profile',
-        ),
+            icon: Icon(Icons.person_outline_rounded),
+            activeIcon: Icon(Icons.person_rounded),
+            label: 'Profile'),
       ],
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // HELPERS
-  // ---------------------------------------------------------------------------
 
   List<Map<String, dynamic>> _eventsForDate(DateTime date) {
     return events.where((event) {
@@ -600,49 +636,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   String _monthName(DateTime date) {
     const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
     ];
-
     return '${months[date.month - 1]} ${date.year}';
   }
 
   String _fullDate(DateTime date) {
     const weekdays = [
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday',
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+      'Friday', 'Saturday', 'Sunday'
     ];
-
     const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
     ];
-
     return '${weekdays[date.weekday - 1]}, '
         '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
