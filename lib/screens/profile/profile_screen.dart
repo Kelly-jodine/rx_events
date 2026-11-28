@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/theme_controller.dart';
@@ -16,7 +17,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // Profile values edited in this session. Not persisted anywhere.
+  // Profile edits are held in memory for this demo session only.
   Map<String, String> _sessionProfile = const {};
 
   @override
@@ -27,153 +28,224 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = ThemeController.isDarkMode.value;
 
     return Scaffold(
-
-         appBar: AppBar(title: const Text('Profile'), centerTitle: true),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildProfileHeader(isDark),
-            const SizedBox(height: 24),
-            _buildStats(),
-            const SizedBox(height: 28),
-
-            _buildSectionTitle('Personal Information'),
-            const SizedBox(height: 12),
-
-            _buildProfileOption(
-              icon: Icons.person_outline,
-              title: 'Edit Profile',
-              subtitle: 'Update your personal information',
-              onTap: () async {
-                final updatedProfile = await Navigator.pushNamed<Object?>(
-                  context,
-                  AppRoutes.editProfile,
-                );
-
-                if (!mounted || updatedProfile is! Map<String, String>) {
-                  return;
-                }
-
-                setState(() {
-                  _sessionProfile = updatedProfile;
-                });
-              },
-            ),
-
-            _buildProfileOption(
-              icon: Icons.lock_outline,
-              title: 'Change Password',
-              subtitle: 'Update your account password',
-              onTap: _showChangePasswordDialog,
-            ),
-
-            _buildProfileOption(
-              icon: Icons.notifications_none,
-              title: 'Notifications',
-              subtitle: 'Manage your notification preferences',
-              onTap: () {
-                Navigator.pushNamed(context, AppRoutes.notifications);
-              },
-            ),
-
-            const SizedBox(height: 24),
-
-            _buildSectionTitle('Appearance'),
-            const SizedBox(height: 12),
-
-            _buildDarkModeOption(),
-
-            const SizedBox(height: 24),
-
-            _buildSectionTitle('Account & Security'),
-            const SizedBox(height: 12),
-
-            _buildProfileOption(
-              icon: Icons.security_outlined,
-              title: 'Account & Security',
-              subtitle: 'Manage your account security',
-              onTap: () {
-                Navigator.pushNamed(context, AppRoutes.settings);
-              },
-            ),
-
-            _buildProfileOption(
-              icon: Icons.download_outlined,
-              title: 'Download My Data',
-              subtitle: 'Get a copy of your account data',
-              onTap: _showDownloadDataDialog,
-            ),
-
-            _buildProfileOption(
-              icon: Icons.help_outline,
-              title: 'Help & Support',
-              subtitle: 'Get help with Rx Events',
-              onTap: _showHelpDialog,
-            ),
-
-            const SizedBox(height: 20),
-
-            _buildLogoutButton(),
-          ],
+      backgroundColor: context.bg,
+      appBar: AppBar(
+        backgroundColor: context.bg,
+        foregroundColor: context.textPrimary,
+        elevation: 0,
+        title: const Text(
+          'My Profile',
+          style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      bottomNavigationBar: _buildBottomNavigationBar(),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _profileHero(isDark),
+              const SizedBox(height: 16),
+              _buildStats(),
+              const SizedBox(height: 28),
+
+              _sectionHeading('Personal information'),
+              const SizedBox(height: 10),
+              _profileAction(
+                icon: Icons.person_outline_rounded,
+                title: 'Edit profile',
+                subtitle: 'Name, email and phone number',
+                onTap: _editProfile,
+              ),
+              _profileAction(
+                icon: Icons.lock_outline_rounded,
+                title: 'Change password',
+                subtitle: 'Keep your account secure',
+                onTap: _showChangePasswordDialog,
+              ),
+              _profileAction(
+                icon: Icons.notifications_none_rounded,
+                title: 'Notifications',
+                subtitle: 'View your activity and updates',
+                onTap: () => Navigator.pushNamed(
+                    context, AppRoutes.notifications),
+              ),
+
+              const SizedBox(height: 22),
+              _sectionHeading('Preferences'),
+              const SizedBox(height: 10),
+              _darkModeTile(),
+
+              const SizedBox(height: 22),
+              _sectionHeading('Account & support'),
+              const SizedBox(height: 10),
+              _profileAction(
+                icon: Icons.shield_outlined,
+                title: 'Account & security',
+                subtitle: 'Review account security settings',
+                onTap: () => Navigator.pushNamed(context, AppRoutes.settings),
+              ),
+              _profileAction(
+                icon: Icons.file_download_outlined,
+                title: 'Download my data',
+                subtitle: 'Prepare a copy of your demo information',
+                onTap: _showDownloadDataDialog,
+              ),
+              _profileAction(
+                icon: Icons.support_agent_outlined,
+                title: 'Help & support',
+                subtitle: 'Tips and contact information',
+                onTap: _showHelpDialog,
+              ),
+
+              const SizedBox(height: 18),
+              _logoutButton(),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: _bottomNavigationBar(),
     );
   }
 
-  Widget _buildProfileHeader(bool isDark) {
+  Future<void> _editProfile() async {
+    final result = await Navigator.pushNamed<Object?>(
+      context,
+      AppRoutes.editProfile,
+    );
+
+    if (!mounted || result is! Map<String, String>) return;
+
+    setState(() => _sessionProfile = result);
+    _showMessage('Profile updated for this session.');
+  }
+
+  Widget _profileHero(bool isDark) {
+    final name = _sessionProfile['name'] ?? 'Hilda';
+    final email = _sessionProfile['email'] ?? 'hilda@rxevents.com';
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : context.card,
-        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF202C43), Color(0xFF172033)]
+              : [
+                  AppColors.primary.withValues(alpha: .12),
+                  context.card,
+                ],
+        ),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : context.outline,
+              ? Colors.white.withValues(alpha: .08)
+              : AppColors.primary.withValues(alpha: .16),
         ),
       ),
       child: Column(
         children: [
-          CircleAvatar(
-            radius: 42,
-            backgroundColor: context.tintSurface,
+          Stack(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: .45),
+                    width: 2,
+                  ),
+                ),
+                child: CircleAvatar(
+                  radius: 43,
+                  backgroundColor: context.tintSurface,
+                  child: Text(
+                    name.isNotEmpty ? name.trim()[0].toUpperCase() : 'H',
+                    style: TextStyle(
+                      color: context.accentStrong,
+                      fontSize: 31,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 1,
+                right: 1,
+                child: Container(
+                  width: 17,
+                  height: 17,
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.card, width: 3),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: context.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: context.tintSurface,
+              borderRadius: BorderRadius.circular(20),
+            ),
             child: Text(
-              'H',
+              'EVENT ORGANIZER',
               style: TextStyle(
                 color: context.accentStrong,
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
+                fontSize: 9,
+                letterSpacing: 1,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 9),
           Text(
-            _sessionProfile['name'] ?? 'Hilda',
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            email,
+            style: TextStyle(color: context.textMuted, fontSize: 12),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Event Organizer',
-            style: TextStyle(
-              color: isDark ? context.textFaint : context.textFaint,
-              fontSize: 14,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _sessionProfile['email'] ?? 'hilda@rxevents.com',
-            style: TextStyle(
-              color: isDark ? context.textFaint : context.textFaint,
-              fontSize: 14,
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _editProfile,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            label: const Text('Edit profile'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.accent,
+              side: BorderSide(color: context.accent.withValues(alpha: .4)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             ),
           ),
         ],
@@ -185,176 +257,165 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Row(
       children: [
         Expanded(
-          child: _buildStatCard(
+          child: _statCard(
             value: '24',
             label: 'Events',
             icon: Icons.event_outlined,
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.events);
-            },
+            onTap: () => Navigator.pushNamed(context, AppRoutes.events),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
-          child: _buildStatCard(
+          child: _statCard(
             value: '486',
             label: 'Attendees',
-            icon: Icons.people_outline,
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.attendees);
-            },
+            icon: Icons.people_outline_rounded,
+            onTap: () => Navigator.pushNamed(context, AppRoutes.attendees),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
-          child: _buildStatCard(
+          child: _statCard(
             value: '₹6K',
             label: 'Revenue',
             icon: Icons.payments_outlined,
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.payments);
-            },
+            onTap: () => Navigator.pushNamed(context, AppRoutes.payments),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStatCard({
+  Widget _statCard({
     required String value,
     required String label,
     required IconData icon,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
-        decoration: BoxDecoration(
-          color: context.tintSurface,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: context.accentStrong, size: 24),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                color: context.accentStrong,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+    return Material(
+      color: context.card,
+      borderRadius: BorderRadius.circular(17),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(17),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: context.outline),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: context.accent, size: 22),
+              const SizedBox(height: 8),
+              Text(
+                value,
+                style: TextStyle(
+                  color: context.textPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(color: context.accentStrong, fontSize: 12),
-            ),
-          ],
+              const SizedBox(height: 3),
+              Text(label,
+                  style: TextStyle(color: context.textMuted, fontSize: 10)),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSectionTitle(String title) {
+  Widget _sectionHeading(String title) {
     return Text(
       title,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+      style: TextStyle(
+        color: context.textPrimary,
+        fontSize: 16,
+        fontWeight: FontWeight.w800,
+      ),
     );
   }
 
-  Widget _buildProfileOption({
+  Widget _profileAction({
     required IconData icon,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: context.tintSurface,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, color: context.accentStrong),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.color?.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, size: 22),
-              ],
-            ),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: context.card,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: context.outline),
+      ),
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+        leading: Container(
+          width: 43,
+          height: 43,
+          decoration: BoxDecoration(
+            color: context.tintSurface,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Icon(icon, color: context.accent, size: 21),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: context.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            subtitle,
+            style: TextStyle(color: context.textMuted, fontSize: 10),
+          ),
+        ),
+        trailing: Icon(Icons.chevron_right_rounded,
+            color: context.textFaint, size: 22),
       ),
     );
   }
 
-  Widget _buildDarkModeOption() {
+  Widget _darkModeTile() {
     final isDark = ThemeController.isDarkMode.value;
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(
+        color: context.card,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: context.outline),
+      ),
       child: Row(
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: 43,
+            height: 43,
             decoration: BoxDecoration(
               color: context.tintSurface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(Icons.dark_mode_outlined, color: context.accentStrong),
+            child: Icon(Icons.dark_mode_outlined, color: context.accent),
           ),
-          const SizedBox(width: 14),
-          const Expanded(
+          const SizedBox(width: 12),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Dark Mode',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'Use a darker appearance for the app',
-                  style: TextStyle(fontSize: 12),
-                ),
+                Text('Dark mode',
+                    style: TextStyle(
+                        color: context.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text('Choose your app appearance',
+                    style: TextStyle(color: context.textMuted, fontSize: 10)),
               ],
             ),
           ),
@@ -363,7 +424,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             activeThumbColor: context.accent,
             onChanged: (value) {
               ThemeController.setDarkMode(value);
-
               setState(() {});
             },
           ),
@@ -372,26 +432,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildLogoutButton() {
+  Widget _logoutButton() {
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
         onPressed: _showLogoutDialog,
-        icon: const Icon(Icons.logout),
-        label: const Text('Logout'),
+        icon: const Icon(Icons.logout_rounded),
+        label: const Text('Log out',
+            style: TextStyle(fontWeight: FontWeight.w700)),
         style: OutlinedButton.styleFrom(
           foregroundColor: Colors.red,
-          side: const BorderSide(color: Colors.red),
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          side: BorderSide(color: Colors.red.withValues(alpha: .5)),
+          padding: const EdgeInsets.symmetric(vertical: 15),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+              borderRadius: BorderRadius.circular(15)),
         ),
       ),
     );
   }
 
-  Widget _buildBottomNavigationBar() {
+  Widget _bottomNavigationBar() {
     return BottomNavigationBar(
       currentIndex: 3,
       type: BottomNavigationBarType.fixed,
@@ -402,40 +462,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
           case 0:
             Navigator.pushReplacementNamed(context, AppRoutes.dashboard);
             break;
-
           case 1:
             Navigator.pushReplacementNamed(context, AppRoutes.events);
             break;
-
           case 2:
             Navigator.pushNamed(context, AppRoutes.createEvent);
             break;
-
           case 3:
             break;
         }
       },
       items: const [
         BottomNavigationBarItem(
-          icon: Icon(Icons.dashboard_outlined),
-          activeIcon: Icon(Icons.dashboard),
-          label: 'Dashboard',
-        ),
+            icon: Icon(Icons.dashboard_outlined),
+            activeIcon: Icon(Icons.dashboard_rounded),
+            label: 'Dashboard'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.event_outlined),
-          activeIcon: Icon(Icons.event),
-          label: 'Events',
-        ),
+            icon: Icon(Icons.event_outlined),
+            activeIcon: Icon(Icons.event_rounded),
+            label: 'Events'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.add_circle_outline),
-          activeIcon: Icon(Icons.add_circle),
-          label: 'Create',
-        ),
+            icon: Icon(Icons.add_circle_outline_rounded),
+            activeIcon: Icon(Icons.add_circle_rounded),
+            label: 'Create'),
         BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline),
-          activeIcon: Icon(Icons.person),
-          label: 'Profile',
-        ),
+            icon: Icon(Icons.person_outline_rounded),
+            activeIcon: Icon(Icons.person_rounded),
+            label: 'Profile'),
       ],
     );
   }
@@ -445,228 +498,149 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _newPasswordController.clear();
     _confirmPasswordController.clear();
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Change Password'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: _currentPasswordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Current Password',
-                    prefixIcon: Icon(Icons.lock_outline),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _newPasswordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'New Password',
-                    prefixIcon: Icon(Icons.lock_reset_outlined),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _confirmPasswordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Confirm New Password',
-                    prefixIcon: Icon(Icons.lock_reset_outlined),
-                  ),
-                ),
-              ],
-            ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Change password'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _passwordField(_currentPasswordController, 'Current password'),
+              const SizedBox(height: 12),
+              _passwordField(_newPasswordController, 'New password'),
+              const SizedBox(height: 12),
+              _passwordField(_confirmPasswordController, 'Confirm new password'),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (_newPasswordController.text.isEmpty ||
-                    _confirmPasswordController.text.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Please complete all password fields.'),
-                    ),
-                  );
-                  return;
-                }
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (_currentPasswordController.text.isEmpty ||
+                  _newPasswordController.text.isEmpty ||
+                  _confirmPasswordController.text.isEmpty) {
+                _showMessage('Please complete all password fields.');
+                return;
+              }
+              if (_newPasswordController.text.length < 8) {
+                _showMessage('New password must be at least 8 characters.');
+                return;
+              }
+              if (_newPasswordController.text !=
+                  _confirmPasswordController.text) {
+                _showMessage('New passwords do not match.');
+                return;
+              }
 
-                if (_newPasswordController.text !=
-                    _confirmPasswordController.text) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('New passwords do not match.'),
-                    ),
-                  );
-                  return;
-                }
-
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Password validated for this demo session only. '
-                      'It is not stored anywhere yet.',
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Update'),
-            ),
-          ],
-        );
-      },
+              Navigator.pop(dialogContext);
+              _showMessage(
+                'Password checked for this demo session only. '
+                'It has not been changed or stored.',
+              );
+            },
+            child: const Text('Validate'),
+          ),
+        ],
+      ),
     );
   }
 
-  // ============================================================
-  // DOWNLOAD MY DATA (local demo summary)
-  // ============================================================
+  Widget _passwordField(TextEditingController controller, String label) {
+    return TextField(
+      controller: controller,
+      obscureText: true,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: const Icon(Icons.lock_outline_rounded),
+        border: const OutlineInputBorder(),
+      ),
+    );
+  }
 
   void _showDownloadDataDialog() {
     showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Download My Data'),
-          content: const Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'A copy of your demo data would include:',
-                style: TextStyle(fontSize: 12),
-              ),
-              SizedBox(height: 8),
-              Text(
-                '• Profile information\n'
-                '• 24 events\n'
-                '• 128 bookings\n'
-                '• 486 attendees\n'
-                '• Payment history',
-                style: TextStyle(fontSize: 12, height: 1.6),
-              ),
-            ],
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Download my data'),
+        content: const Text(
+          'A demo data summary can include profile information, '
+          '24 events, 128 bookings, 486 attendees and payment history. '
+          'No export file is created by this demo action yet.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Demo export prepared locally. '
-                      'No file was uploaded or emailed.',
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Prepare export'),
-            ),
-          ],
-        );
-      },
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _showMessage('Demo export preview opened. No file was created.');
+            },
+            child: const Text('Preview'),
+          ),
+        ],
+      ),
     );
   }
-
-  // ============================================================
-  // HELP & SUPPORT (local demo content)
-  // ============================================================
 
   void _showHelpDialog() {
     showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Help & Support'),
-          content: const Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Quick help',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• Create an event from the + Create button.\n'
-                '• Open an event card to view, edit or share it.\n'
-                '• Use Reports to review revenue and top events.',
-                style: TextStyle(fontSize: 12, height: 1.5),
-              ),
-              SizedBox(height: 12),
-              Text(
-                'Contact',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'support@rxevents.com\n+91 98765 43210',
-                style: TextStyle(fontSize: 12, height: 1.5),
-              ),
-            ],
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Help & support'),
+        content: const Text(
+          'Quick help\\n'
+          '• Create an event using the Create button.\\n'
+          '• Open an event to view, edit or share it.\\n'
+          '• Use Reports to review revenue and event performance.\\n\\n'
+          'Contact\\n'
+          'support@rxevents.com\\n'
+          '+91 98765 43210',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 
   void _showLogoutDialog() {
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Logout'),
-          content: const Text('Are you sure you want to logout?'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Cancel'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text('Are you sure you want to log out of Rx Events?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Stay'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                AppRoutes.login,
+                (route) => false,
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
             ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  AppRoutes.login,
-                  (route) => false,
-                );
-              },
-              child: const Text('Logout'),
-            ),
-          ],
-        );
-      },
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
     );
   }
 }
